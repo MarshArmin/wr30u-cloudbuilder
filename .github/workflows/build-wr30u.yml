@@ -395,19 +395,30 @@ jobs:
           find bin/targets -type f \( -name '*wr30u*sysupgrade*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -print0 \
             | tar --null -cf /tmp/full-out.tar -T -
           tar -tf /tmp/full-out.tar
+          # OpenWrt 源码根没有 scripts/config 可执行文件（那是目录），
+          # 直接改 .config 写 =n（与 common/lib.sh set_sym 同口径），
+          # 不许 || true 吞错（run #49 八套因此全在精简步失败）。
           for p in luci-app-nikki nikki mihomo-meta luci-i18n-nikki-zh-cn yq \
                    adblock-fast luci-app-adblock-fast luci-i18n-adblock-fast-zh-cn; do
-            ./scripts/config --disable "PACKAGE_$p" || true
+            sed -i -E "/^CONFIG_PACKAGE_${p}=/d; /^# CONFIG_PACKAGE_${p} is not set\$/d" .config
+            echo "CONFIG_PACKAGE_${p}=n" >> .config
           done
           rm -f files/etc/uci-defaults/97-nikki-version-cache
           make defconfig 2>&1 | tee -a build.log
-          make -j$(($(nproc) + 1)) 2>&1 | tee -a build.log || make -j1 V=s 2>&1 | tee -a build.log
-          MANIFEST=$(find bin/targets -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' | head -1)
           for p in luci-app-nikki nikki mihomo-meta adblock-fast luci-app-adblock-fast; do
-            if grep -q "^$p - " "$MANIFEST"; then
-              echo "ERROR: 精简 initramfs 仍含 $p" >&2; exit 1
+            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+              echo "ERROR: defconfig 后精简配置仍含 CONFIG_PACKAGE_${p}=y" >&2; exit 1
             fi
           done
+          make -j$(($(nproc) + 1)) 2>&1 | tee -a build.log || make -j1 V=s 2>&1 | tee -a build.log
+          # 全部 manifest 都查（24.10 双设备可能多份，head -1 会误选）
+          while IFS= read -r MANIFEST; do
+            for p in luci-app-nikki nikki mihomo-meta adblock-fast luci-app-adblock-fast; do
+              if grep -q "^$p - " "$MANIFEST"; then
+                echo "ERROR: 精简 initramfs 仍含 $p（$MANIFEST）" >&2; exit 1
+              fi
+            done
+          done < <(find bin/targets -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*')
           echo "精简 initramfs 断言通过：无 Nikki/adblock"
           find bin/targets -name '*wr30u*initramfs*' -exec ls -lh {} \;
           find bin/targets -type f \( -name '*wr30u*sysupgrade*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -delete
