@@ -61,6 +61,14 @@ else
     [ -e "target/linux/generic/hack-6.12/$base" ] || cp "$patch" "target/linux/generic/hack-6.12/$base"
   done
   echo "generic 内核层已整套同步闭源底座（mode=$MODE 独有补丁已放回）"
+  # hack 补丁 735-net-phy-realtek-rtl8261n 引用的驱动源码在
+  # generic/files/ 下，不在补丁目录里；x-wrt 等官方树没有这份，
+  # 只搬补丁会在 toolchain 步报 can't open rtl8261n/Kconfig（run #49）。
+  mkdir -p target/linux/generic/files/drivers/net/phy
+  rm -rf target/linux/generic/files/drivers/net/phy/rtl8261n
+  cp -r "$TMP/closed/target/linux/generic/files/drivers/net/phy/rtl8261n" \
+        target/linux/generic/files/drivers/net/phy/rtl8261n
+  echo "rtl8261n 驱动源码已随 hack 补丁一并移植"
   # iwinfo-ucode 是 mtwifi-cfg-ucode 的依赖，官方树没有，整体迁移
   # （run #29 日志 WARNING: dependency on 'iwinfo-ucode' does not exist）
   rm -rf package/network/utils/iwinfo-ucode
@@ -114,6 +122,7 @@ assert_files "$WR30U_DTS" \
   package/mtk/applications/luci-app-turboacc-mtk/Makefile \
   package/network/utils/iwinfo-ucode/Makefile \
   package/mtk/applications/l1parser/Makefile \
+  target/linux/generic/files/drivers/net/phy/rtl8261n/Kconfig \
   target/linux/generic/hack-6.12/299-add-wext-kconfig.patch \
   target/linux/generic/backport-6.12/623-v6.18-pppoe-remove-rwlock-usage.patch
 grep -q 'define Device/xiaomi_mi-router-wr30u-stock' \
