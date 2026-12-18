@@ -457,6 +457,15 @@ jobs:
           echo "sysupgrade 产物: ${SYSUPGRADES[*]}"
           echo "initramfs 产物: ${INITRAMFS[*]}"
           echo "manifest 产物: ${MANIFESTS[*]}"
+          # 上游新树同时产出普通与 slim 两个 initramfs（run #50 四套因此误报）：
+          # 只留 slim 版（精简步已断言无 Nikki/adblock），普通版删掉，
+          # 否则改名步两文件撞同名互相覆盖。单 initramfs 的树（24.10）不受影响。
+          if [ "${#INITRAMFS[@]}" -eq 2 ]; then
+            for img in "${INITRAMFS[@]}"; do
+              case "$img" in *-slim-initramfs*) ;; *) echo "删除普通 initramfs，只留 slim 版: $img"; rm -f "$img" ;; esac
+            done
+            mapfile -t INITRAMFS < <(find bin/targets -name '*wr30u*initramfs*')
+          fi
           [ "${#SYSUPGRADES[@]}" -eq 1 ] || { echo "ERROR: wr30u sysupgrade 应恰好 1 个，实际 ${#SYSUPGRADES[@]}" >&2; exit 1; }
           [ "${#INITRAMFS[@]}" -eq 1 ] || { echo "ERROR: wr30u initramfs 应恰好 1 个，实际 ${#INITRAMFS[@]}" >&2; exit 1; }
           [ "${#MANIFESTS[@]}" -eq 1 ] || { echo "ERROR: target manifest 应恰好 1 个，实际 ${#MANIFESTS[@]}" >&2; exit 1; }
