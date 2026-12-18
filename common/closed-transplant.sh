@@ -108,6 +108,19 @@ grep -q '^CONFIG_MTD_SPLIT_EROFS_ROOT=\|^# CONFIG_MTD_SPLIT_EROFS_ROOT is not se
   echo '# CONFIG_MTD_SPLIT_EROFS_ROOT is not set' >> target/linux/generic/config-6.12
 grep -q 'CONFIG_MTD_SPLIT_EROFS_ROOT' target/linux/generic/config-6.12 || \
   { echo "ERROR: config-6.12 未写入 MTD_SPLIT_EROFS_ROOT（run #55）" >&2; exit 1; }
+# x-wrt 选 kmod-nf-ipt（natflow 依赖链），但移植后 x_tables.ko 不产出
+# （run #64 打包报 missing x_tables.ko）：把 NETFILTER_XTABLES 固定为
+# 内置 y，并从 include/netfilter.mk 的 NF_IPT/IPT_CORE 清单去掉
+# x_tables/xt_tcpudp 两个 .ko 期望，打包不再找不存在的模块文件。
+if [ "$MODE" = xwrt ]; then
+  sed -i 's/^# CONFIG_NETFILTER_XTABLES is not set$/CONFIG_NETFILTER_XTABLES=y/' target/linux/generic/config-6.12
+  grep -q '^CONFIG_NETFILTER_XTABLES=y' target/linux/generic/config-6.12 || \
+    { echo "ERROR: config-6.12 未写入 NETFILTER_XTABLES=y（run #64）" >&2; exit 1; }
+  sed -i '/nf_add,NF_IPT,CONFIG_NETFILTER_XTABLES/d; /nf_add,IPT_CORE,CONFIG_NETFILTER_XTABLES/d' include/netfilter.mk
+  ! grep -q 'nf_add,NF_IPT,CONFIG_NETFILTER_XTABLES' include/netfilter.mk || \
+    { echo "ERROR: include/netfilter.mk 仍含 NF_IPT x_tables 期望（run #64）" >&2; exit 1; }
+  echo "x-wrt NETFILTER_XTABLES 已固定内置（run #64）"
+fi
 # mtk 闭源内核模块不是 warning-clean，官方树内核带 -Werror（其自家
 # fwx 包 Makefile 自带一串 -Wno-error= 即证据），warp wed.c 的
 # missing-prototypes/unused-label 警告被升成错误导致整轮构建失败（run #32，
