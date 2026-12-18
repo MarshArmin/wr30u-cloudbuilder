@@ -94,6 +94,13 @@ else
   trap - EXIT; rm -rf "$TMP"
 fi
 
+# x-wrt 选包使 NF_LOG_IPV6 变为可见新符号，generic 配置无值会冒 (NEW)
+# 询问挂死 syncconfig（run #50 x-wrt-closed）；无值时写 not set，
+# 真有 kmod 选它时包 KCONFIG 覆盖仍生效。
+grep -q '^CONFIG_NF_LOG_IPV6=\|^# CONFIG_NF_LOG_IPV6 is not set' target/linux/generic/config-6.12 || \
+  echo '# CONFIG_NF_LOG_IPV6 is not set' >> target/linux/generic/config-6.12
+grep -q 'CONFIG_NF_LOG_IPV6' target/linux/generic/config-6.12 || \
+  { echo "ERROR: config-6.12 未写入 NF_LOG_IPV6（run #50）" >&2; exit 1; }
 # mtk 闭源内核模块不是 warning-clean，官方树内核带 -Werror（其自家
 # fwx 包 Makefile 自带一串 -Wno-error= 即证据），warp wed.c 的
 # missing-prototypes/unused-label 警告被升成错误导致整轮构建失败（run #32，
