@@ -28,13 +28,22 @@ find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*
 SYSUPGRADE=$(find "$OUT" -maxdepth 1 -name '*wr30u*sysupgrade*' | head -1)
 [ -n "$SYSUPGRADE" ] || { echo "ERROR: release-out 没有 sysupgrade 成品" >&2; exit 1; }
 [ "$(find "$OUT" -maxdepth 1 -name '*wr30u*sysupgrade*' | wc -l)" -eq 1 ] || { echo "ERROR: release-out sysupgrade 不唯一" >&2; exit 1; }
-INITRAMFS=$(find "$OUT" -maxdepth 1 -name '*wr30u*initramfs*' | head -1)
-[ -n "$INITRAMFS" ] || { echo "ERROR: release-out 没有 initramfs 成品" >&2; exit 1; }
-[ "$(find "$OUT" -maxdepth 1 -name '*wr30u*initramfs*' | wc -l)" -eq 1 ] || { echo "ERROR: release-out initramfs 不唯一" >&2; exit 1; }
+# initramfs 可为单格式，或同一精简镜像的 factory.ubi+kernel.bin 双格式（run #63-69）
+mapfile -t INITRAMFS_FILES < <(find "$OUT" -maxdepth 1 -name '*wr30u*initramfs*' | sort)
+[ "${#INITRAMFS_FILES[@]}" -ge 1 ] && [ "${#INITRAMFS_FILES[@]}" -le 2 ] || { echo "ERROR: release-out initramfs 应为 1-2 个，实际 ${#INITRAMFS_FILES[@]}" >&2; exit 1; }
+if [ "${#INITRAMFS_FILES[@]}" -eq 2 ]; then
+  case "${INITRAMFS_FILES[*]}" in *initramfs-factory.ubi*initramfs-kernel.bin*) ;; *) echo "ERROR: 双 initramfs 不是 factory.ubi+kernel.bin 配对：${INITRAMFS_FILES[*]}" >&2; exit 1 ;; esac
+fi
+INITRAMFS_NAMES=""
+for f in "${INITRAMFS_FILES[@]}"; do
+  [ -n "$INITRAMFS_NAMES" ] && INITRAMFS_NAMES="$INITRAMFS_NAMES + "
+  INITRAMFS_NAMES="$INITRAMFS_NAMES$(basename "$f")"
+done
+INITRAMFS_SIZE=$(du -ch "${INITRAMFS_FILES[@]}" | tail -1 | cut -f1)
 [ "$(find openwrt/bin/targets -type f -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' | wc -l)" -eq 1 ] || { echo "ERROR: manifest 不唯一" >&2; exit 1; }
 BASE=$(basename "$SYSUPGRADE" -sysupgrade.bin)
 # sha256sums: 本套仅保留一个，同时校验主文件与 initramfs，下载后 sha256sum -c 验证
-(cd "$OUT" && sha256sum "$BASE-sysupgrade.bin" "$(basename "$INITRAMFS")" > "$BASE.sha256sums")
+(cd "$OUT" && sha256sum "$BASE-sysupgrade.bin" "${INITRAMFS_FILES[@]##*/}" > "$BASE.sha256sums")
 
 BASE_SHA=$(git -C openwrt rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
 BASE_DATE=$(git -C openwrt log -1 --format=%cs 2>/dev/null || echo unknown)
@@ -108,6 +117,6 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
 
 bash common/upstream-changelog.sh "$CL_TITLE" "$CL_REPO" > "$OUT/changelog.md" || true
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$FW_LABEL" "$(basename "$SYSUPGRADE")" \
-  "$(du -h "$SYSUPGRADE" | cut -f1)" "$(basename "$INITRAMFS")" \
-  "$(du -h "$INITRAMFS" | cut -f1)" "$BASE.sha256sums" > "$OUT/file.tsv"
+  "$(du -h "$SYSUPGRADE" | cut -f1)" "$INITRAMFS_NAMES" \
+  "$INITRAMFS_SIZE" "$BASE.sha256sums" > "$OUT/file.tsv"
 cat "$OUT/version.md" "$OUT/changelog.md" "$OUT/file.tsv"
