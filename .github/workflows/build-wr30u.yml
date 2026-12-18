@@ -457,22 +457,23 @@ jobs:
           echo "sysupgrade 产物: ${SYSUPGRADES[*]}"
           echo "initramfs 产物: ${INITRAMFS[*]}"
           echo "manifest 产物: ${MANIFESTS[*]}"
-          # 上游新树同时产出普通与 slim 两个 initramfs（run #50 四套因此误报）：
-          # 只留 slim 版（精简步已断言无 Nikki/adblock），普通版删掉，
-          # 否则改名步两文件撞同名互相覆盖。单 initramfs 的树（24.10）不受影响。
+          # ubootmod 布局同时产出 initramfs-factory.ubi 与 initramfs-kernel.bin
+          # 两种格式（同一精简镜像，精简步原地覆盖、文件名不变，无 *-slim-* 文件）；
+          # 单格式树（如 24.10）只有 1 个。run #50 误判双产物、4b59b40 误删两个
+          # 致 run #51-54 实际 0。允许 1 或 2 个，2 个时必须是 factory+kernel 配对。
           if [ "${#INITRAMFS[@]}" -eq 2 ]; then
-            for img in "${INITRAMFS[@]}"; do
-              case "$img" in *-slim-initramfs*) ;; *) echo "删除普通 initramfs，只留 slim 版: $img"; rm -f "$img" ;; esac
-            done
-            mapfile -t INITRAMFS < <(find bin/targets -name '*wr30u*initramfs*')
+            case "${INITRAMFS[*]}" in
+              *initramfs-factory.ubi*initramfs-kernel.bin*|*initramfs-kernel.bin*initramfs-factory.ubi*) ;;
+                *) echo "ERROR: 两个 initramfs 不是 factory.ubi+kernel.bin 配对: ${INITRAMFS[*]}" >&2; exit 1 ;;
+            esac
           fi
           [ "${#SYSUPGRADES[@]}" -eq 1 ] || { echo "ERROR: wr30u sysupgrade 应恰好 1 个，实际 ${#SYSUPGRADES[@]}" >&2; exit 1; }
-          [ "${#INITRAMFS[@]}" -eq 1 ] || { echo "ERROR: wr30u initramfs 应恰好 1 个，实际 ${#INITRAMFS[@]}" >&2; exit 1; }
+          [ "${#INITRAMFS[@]}" -ge 1 ] && [ "${#INITRAMFS[@]}" -le 2 ] || { echo "ERROR: wr30u initramfs 应 1-2 个，实际 ${#INITRAMFS[@]}" >&2; exit 1; }
           [ "${#MANIFESTS[@]}" -eq 1 ] || { echo "ERROR: target manifest 应恰好 1 个，实际 ${#MANIFESTS[@]}" >&2; exit 1; }
           LAYOUT="${{ steps.fw.outputs.layout }}"
           # layout label -> product device token (24.10: label 112m, device wr30u-112m; mtkuboot-112m: device wr30u-mtkuboot)
           case "$LAYOUT" in mtkuboot-112m) LAYOUT_TOKEN=mtkuboot ;; *) LAYOUT_TOKEN="$LAYOUT" ;; esac
-          for img in "${SYSUPGRADES[0]}" "${INITRAMFS[0]}"; do
+          for img in "${SYSUPGRADES[0]}" "${INITRAMFS[@]}"; do
             case "$(basename "$img")" in
               *wr30u-$LAYOUT_TOKEN-*|*wr30u-$LAYOUT_TOKEN.*) ;;
               *) echo "ERROR: 产物布局与期望 ${{ steps.fw.outputs.layout }} 不符: $img" >&2; exit 1 ;;
