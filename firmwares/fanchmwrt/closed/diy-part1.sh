@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# WR30U FanchmWrt 定制 diy-part1：在 feeds install 之后、defconfig 之前运行
+# cwd = FanchmWrt 官方源码树根目录（官方最新版本分支，fwx/主题原生）
+# 官方树是开源 mt76 驱动；闭源 mt_wifi/HNAT/WARP 从 chasey-dev 25.12
+# 移植，目标设备用 stock 布局：
+#   target/linux/mediatek 整体替换 + package/mtk + generic 内核层整套同步
+#   （backport/pending/hack 补丁集 + config-6.12 + kernel-6.12 版本）
+#   + package/kernel/linux/modules 整目录同步 + 散落件（iwinfo 补丁/包）
+# 内核层必须整套同源：官方 .112 / chasey .118，只升版本号不换 generic
+# 补丁集，官方 backport（如 623-pppoe）对 .118 源码无法应用（run #29 已验证）。
+# modules 必须整目录同源：mediatek/generic 补丁引入的新内核符号
+# （AIROHA_AN8801_PHY/AIR_AN8811HB_PHY/DWMAC_MOTORCOMM 等）靠 modules 里
+# 对应 kmod 包的 KCONFIG 给出 not-set 覆盖，缺定义则内核配置阶段冒
+# (NEW) 交互询问，CI 无输入直接失败（run #30 已验证）。只补单个包定义
+# （旧版只补 mediatek_hnat）不够，整目录换才与补丁集对齐。
+# generic 同步后把官方独有的 fwx 两补丁（950/952）原样放回 hack-6.12，
+# 其余官方独有件（mt76 wed、qmi_wwan 等）与闭源/无 USB 的 WR30U 无关。
+# 文件缺失时断言立即失败，不予静默忽略。
+set -euo pipefail
+
+. "$(dirname "$0")/../../../common/lib.sh"
+
+bash "$(dirname "$0")/../../../common/closed-transplant.sh" fwx
+
+# --- Nikki（代理，单一实现）---
+fetch_nikki
+
+if is_on "$WITH_FEATURE"; then
+  # --- fwx 行为管理（官方树原生：feed 包 + package/fcm 核心）---
+  # luci-app-fwx-* 在官方 feeds.conf.default 的 fanchmwrt feed 里，
+  # feeds install 后是 package/feeds/fanchmwrt/* 符号链接，按目录名发现追加。
+  FOUND=0
+  while IFS= read -r mk; do
+  pkg_dir="$(dirname "$mk")"
+  pkg_name="$(basename "$pkg_dir")"
+  case "$pkg_name" in
+    *fwx*|*fanchm*)
+      echo "发现 FanchmWrt 包: $pkg_name ($pkg_dir)"
+      echo "CONFIG_PACKAGE_${pkg_name}=y" >> .config
+      FOUND=$((FOUND+1))
+      ;;
+  esac
+  done < <(find -L package/feeds/fanchmwrt -maxdepth 2 -name Makefile 2>/dev/null)
+
+  if [ "$FOUND" -lt 19 ]; then
+  echo "ERROR: fanchmwrt feed 里 fwx/fanchm 包只发现 $FOUND 个（应 >=19），feed 清单如下：" >&2
+  ls package/feeds/fanchmwrt >&2 || true
+  exit 1
+  fi
+  echo "FanchmWrt 包共发现 $FOUND 个，已追加进 .config"
+
+  # fwx 核心与主题在官方树 package/fcm/，内核 hook 补丁在 hack-6.12 原生
+  assert_files package/fcm/fwx/Makefile package/fcm/fwxd/Makefile \
+  package/fcm/libfwx_common/Makefile package/fcm/shortcut-fe/Makefile \
+  package/fcm/luci-theme-fanchmwrt/Makefile \
+  target/linux/generic/hack-6.12/950-fwx-nf-conn-struct-user-hook.patch \
+  target/linux/generic/hack-6.12/952-net-netfilter-shortcut-fe-hook.patch
+  # fwxd 声明 +libmosquitto 但源码不用 MQTT、链接行也不链它（死依赖），
+  # 却会把 mosquitto 拉进编译且其源码包哈希不匹配致整轮失败，剥掉。
+  sed -i 's/ +libmosquitto//g' package/fcm/fwxd/Makefile
+  if grep -q 'libmosquitto' package/fcm/fwxd/Makefile; then
+  echo "ERROR: fwxd 死依赖 libmosquitto 未剥掉" >&2; exit 1
+  fi
+  echo "已剥 fwxd 死依赖 libmosquitto"
+  echo "CONFIG_PACKAGE_fwxd=y" >> .config
+  echo "CONFIG_PACKAGE_kmod-fwx=y" >> .config
+  echo "CONFIG_PACKAGE_kmod-shortcut-fe=y" >> .config
+  echo "fwx 核心包已补齐（fwxd/kmod-fwx/kmod-shortcut-fe）"
+
+else
+  echo "可选 feature: off（不启用 fwx）"
+fi
+
+# --- 断言：关键包 Makefile 必须存在（确保关键包被选中）---
+bash "$(dirname "$0")/../../../common/ensure-packages.sh" master
+
+fail=0
+if is_on "$WITH_NIKKI"; then
+NIKKI_PATHS=$(nikki_files)
+for p in $NIKKI_PATHS
+do
+  if [ ! -f "$p" ]; then echo "ERROR: 缺 $p" >&2; fail=1; fi
+done
+fi
+[ "$fail" -eq 0 ] || exit 1
+
+# 清包扫描缓存，强制 defconfig 重新扫描 package/
+rm -rf tmp/.packageinfo tmp/info 2>/dev/null || true
+echo "diy-part1 断言全部通过"

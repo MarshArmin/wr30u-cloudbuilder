@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# FanchmWrt：官方源码 stock 布局 + fwx 原生；共用预置/断言 + fwx 专项断言
+set -euo pipefail
+bash "$(dirname "$0")/../../../common/preset.sh" 192.168.30.1 native fanchmwrt
+bash "$(dirname "$0")/../../../common/assert.sh" \
+  CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_mi-router-wr30u-stock \
+  CONFIG_PACKAGE_kmod-mt7915e CONFIG_PACKAGE_kmod-nft-offload \
+  CONFIG_PACKAGE_luci-theme-fanchmwrt \
+  CONFIG_PACKAGE_luci-app-nikki CONFIG_PACKAGE_nikki CONFIG_PACKAGE_mihomo-meta \
+  CONFIG_PACKAGE_adblock-fast CONFIG_PACKAGE_luci-app-adblock-fast \
+  CONFIG_PACKAGE_luci-app-fwx-dashboard CONFIG_PACKAGE_luci-app-fwx-appfilter \
+  CONFIG_PACKAGE_fwxd CONFIG_PACKAGE_kmod-fwx CONFIG_PACKAGE_kmod-shortcut-fe \
+  CONFIG_PACKAGE_kmod-zram CONFIG_PACKAGE_zram-swap
+. "$(dirname "$0")/../../../common/lib.sh"
+if is_on "$WITH_FEATURE"; then
+  grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|fanchm)[A-Za-z0-9_-]*=y' .config || \
+    { echo "ERROR: 没有 fwx/fanchm 包被选中" >&2; exit 1; }
+fi
+if grep -qE '^CONFIG_PACKAGE_(lib)?mosquitto' .config && grep -qE '^CONFIG_PACKAGE_(lib)?mosquitto[^=]*=y' .config; then
+  echo "ERROR: mosquitto 不该被选中（fwxd 死依赖）" >&2; exit 1
+fi
+# fwx 仪表板“在线APP”卡片链接修正：上游将该链接
+# 写死指向审计设置页（admin/fwx_internet_record/base_setting），点击即跳
+# 设置；在线 APP 列表实际位于仪表板“正在访问”区，改为页内锚点定位。
+# 上游修复后此修正自动跳过；找不到仪表板文件则报错停编，不静默放行。
+DASH=$(find -L package -path '*fwx_dashboard/dashboard.htm' -print -quit)
+[ -n "$DASH" ] || { echo "ERROR: 未找到 fwx 仪表板文件" >&2; exit 1; }
+if grep -q 'fwx_internet_record/base_setting' "$DASH"; then
+  sed -i 's|admin/fwx_internet_record/base_setting|#active-app-card|g' "$DASH"
+  grep -q '#active-app-card' "$DASH" || \
+    { echo "ERROR: 在线APP 链接修正未生效" >&2; exit 1; }
+  echo "fwx 在线APP 链接已修正: $DASH"
+else
+  echo "fwx 在线APP 链接无需修正（上游可能已修复）: $DASH"
+fi
+echo "fwx 断言通过"
