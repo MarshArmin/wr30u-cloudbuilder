@@ -77,6 +77,11 @@ on:
         description: 补编时允许替换 Release 中同套旧产物（默认禁止，防跨批次误合并）
         type: boolean
         default: false
+      new_release_tag:
+        description: 新建 Release 的指定标签（测试构建用，建为 prerelease 不抢 Latest；与 release_tag 互斥）
+        required: false
+        type: string
+        default: ""
 
 env:
   WITH_SLIM: ${{ inputs.with_slim != false }}
@@ -97,7 +102,7 @@ permissions:
 
 # 同固件重复触发仅保留最新一轮，节约构建资源与时间
 concurrency:
-  group: wr30u-${{ github.event_name }}-${{ inputs.target }}-${{ inputs.release_tag }}-${{ inputs.custom_branch }}-${{ inputs.with_slim }}${{ inputs.with_nikki }}${{ inputs.with_preset }}${{ inputs.with_chinese }}${{ inputs.with_accel }}${{ inputs.with_feature }}${{ inputs.with_ccache }}${{ inputs.with_adblock }}${{ inputs.with_nlbwmon }}${{ inputs.with_arpbind }}${{ inputs.with_wol }}${{ inputs.with_zram }}
+  group: wr30u-${{ github.event_name }}-${{ inputs.target }}-${{ inputs.release_tag }}-${{ inputs.new_release_tag }}-${{ inputs.custom_branch }}-${{ inputs.with_slim }}${{ inputs.with_nikki }}${{ inputs.with_preset }}${{ inputs.with_chinese }}${{ inputs.with_accel }}${{ inputs.with_feature }}${{ inputs.with_ccache }}${{ inputs.with_adblock }}${{ inputs.with_nlbwmon }}${{ inputs.with_arpbind }}${{ inputs.with_wol }}${{ inputs.with_zram }}
   cancel-in-progress: true
 
 jobs:
@@ -142,7 +147,7 @@ jobs:
         include: ${{ fromJSON((github.event_name == 'schedule' || inputs.target == 'all') && '[{"target":"immortalwrt-25.12-closed"},{"target":"immortalwrt-24.10-closed"},{"target":"fanchmwrt-closed"},{"target":"fanchmwrt-open"},{"target":"x-wrt-open"},{"target":"x-wrt-closed"},{"target":"openwrt-open"},{"target":"openwrt-closed"}]' || format('[{{"target":"{0}"}}]', inputs.target)) }}
     timeout-minutes: 180
     env:
-      CCACHE_MAXSIZE: 1536M
+      CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "true"
       CCACHE_NOHASHDIR: "true"
       CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime,pch_defines,system_headers
@@ -222,6 +227,7 @@ jobs:
           OPTS="slim$WITH_SLIM-nikki$NIKKI-preset$WITH_PRESET-zh$WITH_CHINESE-accel$WITH_ACCEL-feat$FEAT-ad$WITH_ADBLOCK-nlbw$WITH_NLBWMON-arp$WITH_ARPBIND-wol$WITH_WOL-zram$WITH_ZRAM"
           echo "opts=$(echo "$OPTS" | sed 's/true/1/g; s/false/0/g')" >> "$GITHUB_OUTPUT"
           echo "cache_period=$(TZ=Asia/Shanghai date +%Y%m)" >> "$GITHUB_OUTPUT"
+          echo "started_epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
           echo "开关: $OPTS"
           cat "$FW_DIR/source.env"
           echo "选择: $FW_LABEL -> 分支: $BRANCH（默认分支: $SOURCE_BRANCH）$STYLE"
@@ -239,7 +245,7 @@ jobs:
       # 旧 v3 共享 key 被取消任务 always() 保存的残缺缓存占死（54.7MB），
       # actions/cache 不可变导致整月无法更新。保存只在成功后（见后），
       # 失败/取消任务禁止保存，防残缺缓存污染。ccache 按内容哈希命中，
-      # 按套分 key 避免八套并行先到先得、互相挤占；单套上限 1536M，
+      # 按套分 key 避免八套并行先到先得、互相挤占；单套上限 1G，
       # 八套总量控制在仓库缓存配额内。dl 为带版本源码包、逐包校验哈希，
       # 共享安全，但与 ccache 分开 key 以免一损俱损。
       - name: Restore ccache (per-target)
@@ -554,6 +560,7 @@ jobs:
           CCACHE_HIT: ${{ steps.ccache.outputs.cache-hit }}
           DL_HIT: ${{ steps.dlcache.outputs.cache-hit }}
           TOOLCHAIN_HIT: ${{ steps.tc-cache-restore.outputs.cache-hit }}
+          BUILD_STARTED_EPOCH: ${{ steps.fw.outputs.started_epoch }}
         run: |
           CONFIG_HASH_OVERRIDE=$(cat "${{ steps.fw.outputs.fw_dir }}/config" "${{ steps.fw.outputs.fw_dir }}/source.env" "${{ steps.fw.outputs.fw_dir }}/diy-part1.sh" "${{ steps.fw.outputs.fw_dir }}/diy-part2.sh" common/*.sh | sha256sum | cut -c1-16)
           export CONFIG_HASH_OVERRIDE
@@ -591,7 +598,7 @@ jobs:
   publish:
     name: publish release
     concurrency:
-      group: publish-${{ inputs.release_tag || github.run_id }}
+      group: publish-${{ inputs.release_tag || inputs.new_release_tag || github.run_id }}
       cancel-in-progress: false
     needs: build
     if: always() && !cancelled() && needs.build.result != 'skipped'
@@ -612,6 +619,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          NEW_RELEASE_TAG: ${{ inputs.new_release_tag }}
           EXPECTED_COUNT: ${{ (github.event_name == 'schedule' || inputs.target == 'all') && 8 || 1 }}
           REPLACE_EXISTING: ${{ inputs.replace_existing }}
         run: |

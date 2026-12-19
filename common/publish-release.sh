@@ -25,6 +25,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 mapfile -t METAS < <(find "$ART" -name meta.tsv | sort)
 [ "${#METAS[@]}" -gt 0 ] || { echo "ERROR: build 未产出任何固件产物，不发布空 Release。" >&2; exit 1; }
+if [ -n "${RELEASE_TAG:-}" ] && [ -n "${NEW_RELEASE_TAG:-}" ]; then
+  echo "ERROR: release_tag（补编并入）与 new_release_tag（新建）互斥" >&2; exit 1
+fi
 
 # 发布前逐套验证（单一事实来源）
 declare -A NEW_REPORT=()
@@ -96,8 +99,15 @@ else
     FW=$(cut -f1 "${METAS[0]}"); LAYOUT=$(cut -f4 "${METAS[0]}")
     TAG="$FW-wr30u-$DATE"; TITLE="$FW · WR30U · $LAYOUT · $DATE"
   fi
-  # 不完整批次先作 prerelease 不抢 Latest；tag 钉构建提交防脱节
   EXTRA=()
+  if [ -n "${NEW_RELEASE_TAG:-}" ]; then
+    case "$NEW_RELEASE_TAG" in *[!A-Za-z0-9._-]*|'') echo "ERROR: new_release_tag 非法: $NEW_RELEASE_TAG" >&2; exit 1;; esac
+    if gh release view "$NEW_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+      echo "ERROR: 指定新 Release 已存在，拒绝覆盖: $NEW_RELEASE_TAG" >&2; exit 1
+    fi
+    TAG="$NEW_RELEASE_TAG"; TITLE="$TITLE（测试）"; EXTRA=(--prerelease --latest=false)
+  fi
+  # 不完整批次先作 prerelease 不抢 Latest；tag 钉构建提交防脱节
   if [ "${#METAS[@]}" -lt "${EXPECTED_COUNT:-1}" ]; then
     EXTRA=(--prerelease --latest=false)
     TITLE="$TITLE（${#METAS[@]}/${EXPECTED_COUNT}套）"

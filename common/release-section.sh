@@ -38,6 +38,7 @@ BASE=$(basename "$SYSUPGRADE" -sysupgrade.bin)
 # 统一验证（单一事实来源）：数量/双格式/布局/sha256，失败阻断发布
 bash "$(dirname "$0")/verify-artifacts.sh" release-out "$OUT" "$LAYOUT" >/dev/null
 
+BASE_SHA_FULL=$(git -C openwrt rev-parse HEAD 2>/dev/null || echo unknown)
 BASE_SHA=$(git -C openwrt rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
 BASE_DATE=$(git -C openwrt log -1 --format=%cs 2>/dev/null || echo unknown)
 BASE_MSG=$(git -C openwrt log -1 --format=%s 2>/dev/null | tr '|`' '/' || true)
@@ -116,25 +117,44 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$FW_LABEL" "$(basename "$SYSUPGRADE")" \
 # 配置哈希覆盖本套 config/source.env/diy 与 common 脚本，任一变化即变。
 CONFIG_HASH="${CONFIG_HASH_OVERRIDE:-unknown}"
 python3 - "$OUT/$FW_LABEL-build-report.json" <<PYEOF
-import json, os, sys
+import hashlib, json, os, sys, time
+out = os.path.dirname(sys.argv[1])
+artifacts = []
+for name in sorted(os.listdir(out)):
+    if "wr30u" in name and ("sysupgrade" in name or "initramfs" in name):
+        data = open(os.path.join(out, name), "rb").read()
+        artifacts.append({"name": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+started = int(os.environ.get("BUILD_STARTED_EPOCH") or 0)
 report = {
   "target": os.environ.get("FW_LABEL",""),
+  "firmware": os.environ.get("FW_LABEL",""),
   "version": os.environ.get("VERSION",""),
   "layout": os.environ.get("LAYOUT",""),
   "style": os.environ.get("STYLE",""),
   "source_repo": os.environ.get("REPO",""),
+  "source_repository": os.environ.get("REPO",""),
   "branch": os.environ.get("BRANCH",""),
-  "upstream_sha": "$BASE_SHA",
+  "source_branch": os.environ.get("BRANCH",""),
+  "upstream_sha": "$BASE_SHA_FULL",
   "repo_sha": os.environ.get("GITHUB_SHA",""),
+  "repository_sha": os.environ.get("GITHUB_SHA",""),
   "config_hash": "$CONFIG_HASH",
   "opts": os.environ.get("OPTS",""),
+  "build_options": os.environ.get("OPTS",""),
   "closed_base": "$CLOSED_BASE",
+  "closed_transplant_base": "$CLOSED_BASE",
   "sysupgrade": "$(basename "$SYSUPGRADE")",
   "initramfs": "$INITRAMFS_NAMES",
   "sha256sums": "$BASE.sha256sums",
+  "artifacts": artifacts,
+  "sha256": {a["name"]: a["sha256"] for a in artifacts},
   "cache_ccache_hit": os.environ.get("CCACHE_HIT",""),
   "cache_dl_hit": os.environ.get("DL_HIT",""),
   "cache_toolchain_hit": os.environ.get("TOOLCHAIN_HIT",""),
+  "cache": {"ccache_hit": os.environ.get("CCACHE_HIT",""), "dl_hit": os.environ.get("DL_HIT",""), "toolchain_hit": os.environ.get("TOOLCHAIN_HIT","")},
+  "build_duration_seconds": max(0, int(time.time()) - started) if started else None,
+  "verification": "passed",
+  "verify_result": "passed",
 }
 json.dump(report, open(sys.argv[1],"w"), ensure_ascii=False, indent=2)
 PYEOF
