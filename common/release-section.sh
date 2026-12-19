@@ -22,28 +22,21 @@ fi
 # 主文件与 initramfs 临时启动镜像进 release-out，publish job 汇总上传
 find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' \) \
   -exec cp {} "$OUT/" \;
-
-# 前缀与主文件同名（<固件>-wr30u-<布局>-<日期>），多套汇总进一个
-# Release 时各套 sha256sums 不重名、一眼分清是哪套
 SYSUPGRADE=$(find "$OUT" -maxdepth 1 -name '*wr30u*sysupgrade*' | head -1)
 [ -n "$SYSUPGRADE" ] || { echo "ERROR: release-out 没有 sysupgrade 成品" >&2; exit 1; }
-[ "$(find "$OUT" -maxdepth 1 -name '*wr30u*sysupgrade*' | wc -l)" -eq 1 ] || { echo "ERROR: release-out sysupgrade 不唯一" >&2; exit 1; }
-# initramfs 可为单格式，或同一精简镜像的 factory.ubi+kernel.bin 双格式（run #63-69）
 mapfile -t INITRAMFS_FILES < <(find "$OUT" -maxdepth 1 -name '*wr30u*initramfs*' | sort)
-[ "${#INITRAMFS_FILES[@]}" -ge 1 ] && [ "${#INITRAMFS_FILES[@]}" -le 2 ] || { echo "ERROR: release-out initramfs 应为 1-2 个，实际 ${#INITRAMFS_FILES[@]}" >&2; exit 1; }
-if [ "${#INITRAMFS_FILES[@]}" -eq 2 ]; then
-  case "${INITRAMFS_FILES[*]}" in *initramfs-factory.ubi*initramfs-kernel.bin*) ;; *) echo "ERROR: 双 initramfs 不是 factory.ubi+kernel.bin 配对：${INITRAMFS_FILES[*]}" >&2; exit 1 ;; esac
-fi
 INITRAMFS_NAMES=""
 for f in "${INITRAMFS_FILES[@]}"; do
   [ -n "$INITRAMFS_NAMES" ] && INITRAMFS_NAMES="$INITRAMFS_NAMES + "
   INITRAMFS_NAMES="$INITRAMFS_NAMES$(basename "$f")"
 done
 INITRAMFS_SIZE=$(du -ch "${INITRAMFS_FILES[@]}" | tail -1 | cut -f1)
-[ "$(find openwrt/bin/targets -type f -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' | wc -l)" -eq 1 ] || { echo "ERROR: manifest 不唯一" >&2; exit 1; }
 BASE=$(basename "$SYSUPGRADE" -sysupgrade.bin)
 # sha256sums: 本套仅保留一个，同时校验主文件与 initramfs，下载后 sha256sum -c 验证
 (cd "$OUT" && sha256sum "$BASE-sysupgrade.bin" "${INITRAMFS_FILES[@]##*/}" > "$BASE.sha256sums")
+
+# 统一验证（单一事实来源）：数量/双格式/布局/sha256，失败阻断发布
+bash "$(dirname "$0")/verify-artifacts.sh" release-out "$OUT" "$LAYOUT" >/dev/null
 
 BASE_SHA=$(git -C openwrt rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
 BASE_DATE=$(git -C openwrt log -1 --format=%cs 2>/dev/null || echo unknown)
@@ -119,4 +112,30 @@ bash common/upstream-changelog.sh "$CL_TITLE" "$CL_REPO" > "$OUT/changelog.md" |
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$FW_LABEL" "$(basename "$SYSUPGRADE")" \
   "$(du -h "$SYSUPGRADE" | cut -f1)" "$INITRAMFS_NAMES" \
   "$INITRAMFS_SIZE" "$BASE.sha256sums" > "$OUT/file.tsv"
+# 构建质量报告（P1）：批次身份与校验依据，publish 补编校验用。
+# 配置哈希覆盖本套 config/source.env/diy 与 common 脚本，任一变化即变。
+CONFIG_HASH="${CONFIG_HASH_OVERRIDE:-unknown}"
+python3 - "$OUT/$FW_LABEL-build-report.json" <<PYEOF
+import json, os, sys
+report = {
+  "target": os.environ.get("FW_LABEL",""),
+  "version": os.environ.get("VERSION",""),
+  "layout": os.environ.get("LAYOUT",""),
+  "style": os.environ.get("STYLE",""),
+  "source_repo": os.environ.get("REPO",""),
+  "branch": os.environ.get("BRANCH",""),
+  "upstream_sha": "$BASE_SHA",
+  "repo_sha": os.environ.get("GITHUB_SHA",""),
+  "config_hash": "$CONFIG_HASH",
+  "opts": os.environ.get("OPTS",""),
+  "closed_base": "$CLOSED_BASE",
+  "sysupgrade": "$(basename "$SYSUPGRADE")",
+  "initramfs": "$INITRAMFS_NAMES",
+  "sha256sums": "$BASE.sha256sums",
+  "cache_ccache_hit": os.environ.get("CCACHE_HIT",""),
+  "cache_dl_hit": os.environ.get("DL_HIT",""),
+  "cache_toolchain_hit": os.environ.get("TOOLCHAIN_HIT",""),
+}
+json.dump(report, open(sys.argv[1],"w"), ensure_ascii=False, indent=2)
+PYEOF
 cat "$OUT/version.md" "$OUT/changelog.md" "$OUT/file.tsv"

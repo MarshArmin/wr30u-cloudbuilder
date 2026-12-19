@@ -20,6 +20,12 @@ if [ -f "$WR30U_DTS" ] && [ -f package/mtk/drivers/mt_wifi/Makefile ]; then
 else
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
+  # 移植差异审计（P1）：整目录替换前记录目标树原有 KernelPackage 定义，
+  # 替换后对比丢失项。已知丢失 nf-xtables 已在下方恢复；其余丢失
+  # 先警告并记录，关键包丢失直接失败（防 x_tables.ko 类问题晚暴露）。
+  grep -rhoE '^define KernelPackage/[A-Za-z0-9_-]+' \
+    package/kernel/linux/modules/ 2>/dev/null | sort -u > "$TMP/kpkg-before.txt" || true
+
   git clone --depth 1 -b "$CLOSED_BRANCH" --filter=blob:none --sparse \
     "$CLOSED_REPO" "$TMP/closed"
   # 记录闭源栈确切提交，供 Release 说明列明版本
@@ -91,6 +97,17 @@ else
   cp -r "$TMP/closed/package/kernel/linux/modules" \
         package/kernel/linux/modules
   echo "package/kernel/linux/modules 已整目录同步闭源底座"
+  grep -rhoE '^define KernelPackage/[A-Za-z0-9_-]+' \
+    package/kernel/linux/modules/ 2>/dev/null | sort -u > "$TMP/kpkg-after.txt" || true
+  LOST=$(comm -23 "$TMP/kpkg-before.txt" "$TMP/kpkg-after.txt" || true)
+  if [ -n "$LOST" ]; then
+    echo "WARN: 移植后丢失的 KernelPackage 定义（需审计是否被已选包依赖）:"
+    echo "$LOST"
+    echo "$LOST" > .wr30u-transplant-lost-kpkg.txt
+  else
+    echo "移植差异审计：无 KernelPackage 定义丢失"
+  fi
+
   trap - EXIT; rm -rf "$TMP"
 fi
 

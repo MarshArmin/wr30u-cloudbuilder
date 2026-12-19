@@ -68,6 +68,15 @@ on:
         description: 编译缓存（仅提速，不进固件）
         type: boolean
         default: true
+      release_tag:
+        description: 补编并入的既有 Release 标签（留空=新建；填了则校验批次后并入同一 Release）
+        required: false
+        type: string
+        default: ""
+      replace_existing:
+        description: 补编时允许替换 Release 中同套旧产物（默认禁止，防跨批次误合并）
+        type: boolean
+        default: false
 
 env:
   WITH_SLIM: ${{ inputs.with_slim != false }}
@@ -88,7 +97,7 @@ permissions:
 
 # 同固件重复触发仅保留最新一轮，节约构建资源与时间
 concurrency:
-  group: wr30u-${{ github.event_name }}-${{ inputs.target }}-${{ inputs.custom_branch }}-${{ inputs.with_slim }}${{ inputs.with_nikki }}${{ inputs.with_preset }}${{ inputs.with_chinese }}${{ inputs.with_accel }}${{ inputs.with_feature }}${{ inputs.with_ccache }}${{ inputs.with_adblock }}${{ inputs.with_nlbwmon }}${{ inputs.with_arpbind }}${{ inputs.with_wol }}${{ inputs.with_zram }}
+  group: wr30u-${{ github.event_name }}-${{ inputs.target }}-${{ inputs.release_tag }}-${{ inputs.custom_branch }}-${{ inputs.with_slim }}${{ inputs.with_nikki }}${{ inputs.with_preset }}${{ inputs.with_chinese }}${{ inputs.with_accel }}${{ inputs.with_feature }}${{ inputs.with_ccache }}${{ inputs.with_adblock }}${{ inputs.with_nlbwmon }}${{ inputs.with_arpbind }}${{ inputs.with_wol }}${{ inputs.with_zram }}
   cancel-in-progress: true
 
 jobs:
@@ -107,8 +116,20 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "非北京时间每月1日，跳过"
           fi
-  build:
+  audit:
+    name: static audit
     needs: guard
+    if: needs.guard.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Audit eight firmware configs
+        run: bash common/audit-configs.sh .
+  build:
+    needs: [guard, audit]
     if: needs.guard.outputs.run == 'true'
     name: build ${{ matrix.target }}
     runs-on: ubuntu-24.04
@@ -121,7 +142,7 @@ jobs:
         include: ${{ fromJSON((github.event_name == 'schedule' || inputs.target == 'all') && '[{"target":"immortalwrt-25.12-closed"},{"target":"immortalwrt-24.10-closed"},{"target":"fanchmwrt-closed"},{"target":"fanchmwrt-open"},{"target":"x-wrt-open"},{"target":"x-wrt-closed"},{"target":"openwrt-open"},{"target":"openwrt-closed"}]' || format('[{{"target":"{0}"}}]', inputs.target)) }}
     timeout-minutes: 180
     env:
-      CCACHE_MAXSIZE: 4G
+      CCACHE_MAXSIZE: 1536M
       CCACHE_COMPRESS: "true"
       CCACHE_NOHASHDIR: "true"
       CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime,pch_defines,system_headers
@@ -214,22 +235,32 @@ jobs:
             "${{ steps.fw.outputs.repo }}" openwrt
           cd openwrt && git log -1 --format='base commit: %H %cs'
 
-      # ccache + 下载包八套共用同一个缓存：ccache 按内容哈希命中（编译器/参数/
-      # 源码任一不同自动不命中，串套无污染）；dl 为带版本号的源码包，make download
-      # 逐包校验哈希，同名不同内容会被发现重下。key 按月轮换、restore-keys 接上月
-      # 缓存续用；同月内第一个编完的任务写入，其余任务精确命中后不再重复保存
-      # （actions/cache 不可变、不可合并，并行八套只能先到先得一份）。
-      - name: Restore shared ccache and download cache
+      # 缓存（P0 修复）：ccache 按固件独立 key（v4），dl 共享但独立 key。
+      # 旧 v3 共享 key 被取消任务 always() 保存的残缺缓存占死（54.7MB），
+      # actions/cache 不可变导致整月无法更新。保存只在成功后（见后），
+      # 失败/取消任务禁止保存，防残缺缓存污染。ccache 按内容哈希命中，
+      # 按套分 key 避免八套并行先到先得、互相挤占；单套上限 1536M，
+      # 八套总量控制在仓库缓存配额内。dl 为带版本源码包、逐包校验哈希，
+      # 共享安全，但与 ccache 分开 key 以免一损俱损。
+      - name: Restore ccache (per-target)
         if: inputs.with_ccache != false
-        id: cache
+        id: ccache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            openwrt/.ccache
-            openwrt/dl
-          key: wr30u-shared-ccache-dl-v3-${{ steps.fw.outputs.cache_period }}
+          path: openwrt/.ccache
+          key: wr30u-ccache-v4-${{ matrix.target }}-${{ steps.fw.outputs.cache_period }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            wr30u-shared-ccache-dl-v3-
+            wr30u-ccache-v4-${{ matrix.target }}-${{ steps.fw.outputs.cache_period }}-
+            wr30u-ccache-v4-${{ matrix.target }}-
+      - name: Restore download cache (shared)
+        if: inputs.with_ccache != false
+        id: dlcache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/dl
+          key: wr30u-dl-v4-${{ steps.fw.outputs.cache_period }}
+          restore-keys: |
+            wr30u-dl-v4-
 
       - name: Update and install feeds
         working-directory: openwrt
@@ -252,7 +283,13 @@ jobs:
         working-directory: openwrt
         run: |
           set -o pipefail
+          cp .config /tmp/config.before-defconfig
           make defconfig 2>&1 | tee -a build.log
+          # 记录 defconfig 引入/删除的关键符号变化（上游新符号可见性），
+          # 不吞错：出现 (NEW) 交互询问痕迹直接失败并提示补 not set 审计
+          if grep -q '(NEW)' build.log; then echo "ERROR: defconfig 出现 (NEW) 新符号询问，见 build.log" >&2; grep '(NEW)' build.log >&2; exit 1; fi
+          diff /tmp/config.before-defconfig .config > /tmp/config.defconfig.diff || true
+          echo "defconfig 符号变化行数: $(wc -l < /tmp/config.defconfig.diff)"
           bash ".cloudbuilder/${{ steps.fw.outputs.fw_dir }}/diy-part2.sh" 2>&1 | tee -a build.log
 
       # 双层 toolchain 缓存（借鉴 Actions-OpenWrt-MT798X）：
@@ -434,51 +471,14 @@ jobs:
           path: openwrt/build.log
           if-no-files-found: ignore
 
-      # 编译失败也存缓存：下一轮不用从零再编一小时
-      - name: Save shared ccache and download cache
-        continue-on-error: true
-        if: always() && inputs.with_ccache != false && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            openwrt/.ccache
-            openwrt/dl
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
       - name: Verify manifest (no silent drop, no duplicates)
         working-directory: openwrt
         run: |
-          # 产物唯一性：只许一个 wr30u sysupgrade + 一个 wr30u initramfs 临时启动镜像
-          # + 一个 target 级 manifest（名如 immortalwrt-mediatek-filogic.manifest，不含设备名；排除 packages/Packages.manifest），且布局与 source.env 一致
-          # （24.10 上游默认双设备 stock+112m，head -1 曾误选 stock）
-          mapfile -t SYSUPGRADES < <(find bin/targets -name '*wr30u*sysupgrade*')
-          mapfile -t INITRAMFS < <(find bin/targets -name '*wr30u*initramfs*')
-          mapfile -t MANIFESTS < <(find bin/targets -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*')
-          echo "sysupgrade 产物: ${SYSUPGRADES[*]}"
-          echo "initramfs 产物: ${INITRAMFS[*]}"
-          echo "manifest 产物: ${MANIFESTS[*]}"
-          # ubootmod 布局同时产出 initramfs-factory.ubi 与 initramfs-kernel.bin
-          # 两种格式（同一精简镜像，精简步原地覆盖、文件名不变，无 *-slim-* 文件）；
-          # 单格式树（如 24.10）只有 1 个。run #50 误判双产物、4b59b40 误删两个
-          # 致 run #51-54 实际 0。允许 1 或 2 个，2 个时必须是 factory+kernel 配对。
-          if [ "${#INITRAMFS[@]}" -eq 2 ]; then
-            case "${INITRAMFS[*]}" in
-              *initramfs-factory.ubi*initramfs-kernel.bin*|*initramfs-kernel.bin*initramfs-factory.ubi*) ;;
-                *) echo "ERROR: 两个 initramfs 不是 factory.ubi+kernel.bin 配对: ${INITRAMFS[*]}" >&2; exit 1 ;;
-            esac
-          fi
-          [ "${#SYSUPGRADES[@]}" -eq 1 ] || { echo "ERROR: wr30u sysupgrade 应恰好 1 个，实际 ${#SYSUPGRADES[@]}" >&2; exit 1; }
-          [ "${#INITRAMFS[@]}" -ge 1 ] && [ "${#INITRAMFS[@]}" -le 2 ] || { echo "ERROR: wr30u initramfs 应 1-2 个，实际 ${#INITRAMFS[@]}" >&2; exit 1; }
-          [ "${#MANIFESTS[@]}" -eq 1 ] || { echo "ERROR: target manifest 应恰好 1 个，实际 ${#MANIFESTS[@]}" >&2; exit 1; }
-          LAYOUT="${{ steps.fw.outputs.layout }}"
-          # layout label -> product device token (24.10: label 112m, device wr30u-112m; mtkuboot-112m: device wr30u-mtkuboot)
-          case "$LAYOUT" in mtkuboot-112m) LAYOUT_TOKEN=mtkuboot ;; *) LAYOUT_TOKEN="$LAYOUT" ;; esac
-          for img in "${SYSUPGRADES[0]}" "${INITRAMFS[@]}"; do
-            case "$(basename "$img")" in
-              *wr30u-$LAYOUT_TOKEN-*|*wr30u-$LAYOUT_TOKEN.*) ;;
-              *) echo "ERROR: 产物布局与期望 ${{ steps.fw.outputs.layout }} 不符: $img" >&2; exit 1 ;;
-            esac
-          done
+          # 产物唯一性/双格式 initramfs/布局/manifest 校验统一走
+          # common/verify-artifacts.sh（单一事实来源，P0）；
+          # 本步只保留 manifest 包清单检查。
+          MANIFEST=$(bash .cloudbuilder/common/verify-artifacts.sh build bin/targets "${{ steps.fw.outputs.layout }}")
+          mapfile -t MANIFESTS < <(echo "$MANIFEST")
           MANIFEST="${MANIFESTS[0]}"
           echo "manifest: $MANIFEST"; cat "$MANIFEST"
           fail=0
@@ -533,7 +533,10 @@ jobs:
               *initramfs*)  new="$BASE-initramfs.${base##*.}" ;;
               *.manifest)   new="$BASE.manifest" ;;
             esac
-            [ "$base" != "$new" ] && mv "$f" "$dir/$new" && echo "$base -> $new" || true
+            if [ "$base" != "$new" ]; then
+              [ ! -e "$dir/$new" ] || { echo "ERROR: 改名目标已存在，拒绝覆盖: $dir/$new" >&2; exit 1; }
+              mv "$f" "$dir/$new"; echo "$base -> $new"
+            fi
           done
           find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -exec ls -lh {} \;
 
@@ -547,7 +550,32 @@ jobs:
           LAYOUT: ${{ steps.fw.outputs.layout }}
           STYLE: ${{ steps.fw.outputs.style }}
           REPO: ${{ steps.fw.outputs.repo }}
-        run: bash common/release-section.sh
+          OPTS: ${{ steps.fw.outputs.opts }}
+          CCACHE_HIT: ${{ steps.ccache.outputs.cache-hit }}
+          DL_HIT: ${{ steps.dlcache.outputs.cache-hit }}
+          TOOLCHAIN_HIT: ${{ steps.tc-cache-restore.outputs.cache-hit }}
+        run: |
+          CONFIG_HASH_OVERRIDE=$(cat "${{ steps.fw.outputs.fw_dir }}/config" "${{ steps.fw.outputs.fw_dir }}/source.env" "${{ steps.fw.outputs.fw_dir }}/diy-part1.sh" "${{ steps.fw.outputs.fw_dir }}/diy-part2.sh" common/*.sh | sha256sum | cut -c1-16)
+          export CONFIG_HASH_OVERRIDE
+          bash common/release-section.sh
+
+      # 缓存保存（P0）：只在前面全部成功时保存。禁止 always()——
+      # 取消/失败任务保存的残缺缓存会占死不可变 key（旧 v3 教训）。
+      # 精确命中时不重复保存。
+      - name: Save ccache (per-target, success only)
+        continue-on-error: true
+        if: success() && inputs.with_ccache != false && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/.ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Save download cache (shared, success only)
+        continue-on-error: true
+        if: success() && inputs.with_ccache != false && steps.dlcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/dl
+          key: ${{ steps.dlcache.outputs.cache-primary-key }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -562,6 +590,9 @@ jobs:
   # 临时启动镜像与各套一个 sha256sums。一套失败其余照常发布。
   publish:
     name: publish release
+    concurrency:
+      group: publish-${{ inputs.release_tag || github.run_id }}
+      cancel-in-progress: false
     needs: build
     if: always() && !cancelled() && needs.build.result != 'skipped'
     runs-on: ubuntu-24.04
@@ -580,28 +611,10 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EXPECTED_COUNT: ${{ (github.event_name == 'schedule' || inputs.target == 'all') && 8 || 1 }}
+          REPLACE_EXISTING: ${{ inputs.replace_existing }}
         run: |
-          bash common/release-notes.sh artifacts \
+          bash common/publish-release.sh artifacts \
             "${{ github.event_name == 'schedule' && '每月定时全编' || '手动' }}" \
-            "${{ needs.build.result }}" > /tmp/release-notes.md
-          cat /tmp/release-notes.md
-          DATE=$(date +%Y%m%d-%H%M)
-          COUNT=$(find artifacts -name meta.tsv | wc -l)
-          if [ "$COUNT" -eq 0 ]; then echo "ERROR: build 未产出任何固件产物（build result=${{ needs.build.result }}），不发布空 Release。" >&2; exit 1; fi
-          if [ "$COUNT" -gt 1 ]; then
-            TAG="wr30u-all-$DATE"
-            TITLE="WR30U 云编译固件 · $DATE"
-          else
-            META=$(find artifacts -name meta.tsv | head -1)
-            FW=$(cut -f1 "$META"); LAYOUT=$(cut -f4 "$META")
-            TAG="$FW-wr30u-$DATE"
-            TITLE="$FW · WR30U · $LAYOUT · $DATE"
-          fi
-          mapfile -t ASSETS < <(find artifacts -type f \( -name '*wr30u*sysupgrade*' \
-            -o -name '*wr30u*initramfs*' -o -name '*.sha256sums' \) | sort)
-          [ "${#ASSETS[@]}" -gt 0 ] || { echo "ERROR: 无可发布资产" >&2; exit 1; }
-          gh release create "$TAG" "${ASSETS[@]}" \
-            --title "$TITLE" \
-            --notes-file /tmp/release-notes.md
-          # 工具链缓存不是固件发布，设预发布不占发布列表显眼位置
-          gh release edit toolchain-cache --prerelease 2>/dev/null || true
+            "${{ needs.build.result }}"
