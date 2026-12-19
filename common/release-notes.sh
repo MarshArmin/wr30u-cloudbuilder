@@ -65,11 +65,11 @@ done
 # initramfs 临时启动镜像与各套一个 sha256sums，不发布 manifest/build.config。
 echo "## 文件"
 echo
-echo "| 固件 | 主文件（写入固化） | 大小 | 临时启动镜像（initramfs） | 大小 | 校验文件 |"
+echo "| 固件 | 主文件（写入固化） | 大小 | initramfs 镜像 | 大小 | 校验文件 |"
 echo "|---|---|---|---|---|---|"
 echo "$SORTED" | while read -r m; do
   IFS="$(printf '\t')" read -r label file size initramfs isize sums < "$(dirname "$m")/file.tsv"
   echo "| $label | \`$file\` | $size | \`$initramfs\` | $isize | \`$sums\` |"
 done
 echo
-echo "主文件为 sysupgrade，写入闪存固化；initramfs 为精简临时启动镜像（不带 Nikki 与 adblock-fast），在 U-Boot 救援页面选择对应布局档位上传后仅加载到内存运行，不写入闪存，重启后自动回到原系统、临时改动不保留，适合刷入前验证启动与硬件功能。下载后在同一目录执行 \`sha256sum -c <校验文件>\` 验证。"
+echo "主文件为 sysupgrade，写入闪存固化；initramfs 为精简镜像（不带 Nikki 与 adblock-fast）。注意两种用法不同：initramfs-factory.ubi 在 U-Boot 救援页面上传会写入闪存、重启后仍是该系统（配置不持久）；initramfs-kernel.bin 在运行系统中用 sysupgrade 加载才只进内存、重启回到原系统。验证前先确认所用方式并备好恢复包。下载后在同一目录执行 \`sha256sum -c <校验文件>\` 验证。"
