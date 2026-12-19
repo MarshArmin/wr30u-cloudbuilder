@@ -1,0 +1,227 @@
+name: build wr30u uboot
+
+# WR30U U-Boot 自主云端构建：hanwckf 原版与 Yuzhii0718 DHCP 增强版两套，均为 multi-layout（stock/112m）
+# issues 修复清单见 uboot/README.md；补丁在 uboot/patches/，上游已合入则自动跳过
+
+on:
+  # 每月 1 日 00:00（北京时间）自动编两套 U-Boot（均为 multi-layout）（UTC 月末 16:00 = 北京时间次月 1 日 00:00，守卫步过滤非月末日，与固件全编同刻；定时触发无 inputs，按 all 处理）
+  schedule:
+    - cron: "0 16 28-31 * *"
+  workflow_dispatch:
+    inputs:
+      uboot:
+        description: U-Boot（all=两套并行；hanwckf=原版 multi-layout；yuzhii=DHCP 增强版 SP2 multi-layout）
+        required: true
+        type: choice
+        options: [all, hanwckf, yuzhii]
+        default: all
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wr30u-uboot-${{ inputs.uboot || 'all' }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: schedule guard
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        run: |
+          # 定时 cron 为 UTC 月末 16:00（=北京时间次月1日00:00），28-31 日触发；
+          # 仅当北京时间已是 1 日才放行，手动触发恒放行
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$(TZ=Asia/Shanghai date +%d)" = "01" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "非北京时间每月1日，跳过"
+          fi
+  build:
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
+    name: build uboot ${{ matrix.uboot }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((inputs.uboot == 'all' || inputs.uboot == '') && '[{"uboot":"hanwckf"},{"uboot":"yuzhii"}]' || format('[{{"uboot":"{0}"}}]', inputs.uboot)) }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi build-essential \
+            flex bison libssl-dev device-tree-compiler python3 bc
+
+      - name: Clone U-Boot source
+        run: |
+          case "${{ matrix.uboot }}" in
+            hanwckf) REPO=https://github.com/hanwckf/bl-mt798x ;;
+            yuzhii) REPO=https://github.com/Yuzhii0718/bl-mt798x-dhcpd ;;
+            *) echo "ERROR: 未知 U-Boot 套 ${{ matrix.uboot }}" >&2; exit 1 ;;
+          esac
+          git clone --depth 1 --single-branch --no-tags "$REPO" src
+          cd src && git log -1 --format='base commit: %H %cs %s'
+
+      # issues 修复（逐条见 uboot/README.md）：
+      # yuzhii PR #107 未合入：切布局时旧 UBI 残留挂载致固件写进旧分区 + 布局列表不预选当前档
+      # hanwckf build.sh 缺 python3/交叉编译器时 exit 0 误报成功（#150 类），改 exit 1
+      # hanwckf 救援页纯英文：打本地双语补丁（en/zh-cn 下拉切换），上游自带则跳过
+      - name: Apply issue-fix patches
+        run: |
+          set -o pipefail
+          cd src
+          if [ "${{ matrix.uboot }}" = "yuzhii" ]; then
+            if grep -q mtd_layout_switch_begin uboot-mtk-20250711/board/mediatek/common/mtd_helper.c; then
+              echo "PR #107 上游已合入，跳过补丁"
+            else
+              patch -p1 < "$GITHUB_WORKSPACE/uboot/patches/yuzhii-pr107-layout-switch.patch"
+              grep -q mtd_layout_switch_begin uboot-mtk-20250711/failsafe/modules/upgrade.c
+              echo "PR #107 布局切换修复已应用"
+            fi
+            # 中英双语：上游 bootstrap UI 已内置 i18n（en/zh-cn/ru，侧栏下拉切换 +
+            # 浏览器语言自动检测 + localStorage 记忆），无需本地补丁；断言防上游回退
+            FS=uboot-mtk-20250711/failsafe/embedded/fsdata-bootstrap
+            grep -q '"zh-cn"' "$FS/i18n.js"
+            grep -q 'lang_select' "$FS/main.js"
+            grep -q '简体中文' "$FS/main.js"
+            grep -q 'default WEBUI_FAILSAFE_UI_BOOTSTRAP' uboot-mtk-20250711/failsafe/Kconfig
+            grep -A2 'config WEBUI_FAILSAFE_I18N' uboot-mtk-20250711/failsafe/Kconfig | grep -q 'default y'
+            echo "failsafe 中英双语切换已确认（English/简体中文，侧栏下拉）"
+          else
+            sed -i 's|{ echo "Error: Python is not installed on this system."; exit 0; }|{ echo "Error: Python is not installed on this system."; exit 1; }|' build.sh
+            sed -i 's|{ echo "${TOOLCHAIN}gcc not found!"; exit 0; }|{ echo "${TOOLCHAIN}gcc not found!"; exit 1; }|' build.sh
+            ! grep -q 'exit 0' build.sh
+            echo "build.sh 缺依赖误报成功已修复"
+            FS=uboot-mtk-20230718-09eda825/failsafe/fsdata
+            if grep -q 'lang_select' "$FS/main.js"; then
+              echo "hanwckf 救援页上游已带双语，跳过补丁"
+            else
+              patch -p1 < "$GITHUB_WORKSPACE/uboot/patches/hanwckf-failsafe-i18n.patch"
+              echo "hanwckf 救援页双语补丁已应用"
+            fi
+            grep -q 'lang_select' "$FS/main.js"
+            grep -q '简体中文' "$FS/main.js"
+            grep -q "'zh-cn'" "$FS/main.js"
+            grep -q 'data-i18n' "$FS/index.html"
+            echo "failsafe 中英双语切换已确认（English/简体中文，右上角下拉）"
+          fi
+
+      - name: Build WR30U FIP
+        run: |
+          set -o pipefail
+          cd src
+          if [ "${{ matrix.uboot }}" = "yuzhii" ]; then
+            # multi-layout 一套覆盖 stock（default 档）与 112m 档
+            BOARD=xiaomi_wr30u VERSION=SP2 MULTI_LAYOUT=1 ./build.sh 2>&1 | tee ../build.log
+            ls -lh output/
+          else
+            # hanwckf multi-layout
+            SOC=mt7981 BOARD=wr30u MULTI_LAYOUT=1 ./build.sh 2>&1 | tee ../build.log
+            ls -lh output/
+          fi
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-uboot-${{ matrix.uboot }}
+          path: build.log
+          if-no-files-found: ignore
+
+      # 成品改名 + 哈希（hanwckf #66 要 md5，同时提供 sha256）；FIP 必须装进 2MB FIP 分区
+      - name: Rename and checksum
+        run: |
+          DATE=$(date +%Y%m%d)
+          mkdir -p release-out
+          mapfile -t FIPS < <(find src/output -name '*fip*.bin' 2>/dev/null | sort)
+          EXPECT=1
+          [ "${#FIPS[@]}" -eq "$EXPECT" ] || { echo "ERROR: FIP 产物应恰好 $EXPECT 个，实际 ${#FIPS[@]}" >&2; exit 1; }
+          BASES=()
+          for FIP in "${FIPS[@]}"; do
+            SIZE=$(stat -c%s "$FIP")
+            echo "FIP: $FIP $SIZE bytes"
+            [ "$SIZE" -gt 102400 ] && [ "$SIZE" -lt 2097152 ] || { echo "ERROR: FIP 大小异常 $SIZE" >&2; exit 1; }
+            BASE="uboot-${{ matrix.uboot }}-wr30u-multi-layout-$DATE"
+            cp "$FIP" "release-out/$BASE-fip.bin"
+            BASES+=("$BASE")
+          done
+          mapfile -t BL2S < <(find src/output \( -name '*bl2*.bin' -o -name '*bl2*.img' \) 2>/dev/null | sort)
+          for BL2 in "${BL2S[@]}"; do
+            BASE="uboot-${{ matrix.uboot }}-wr30u-multi-layout-$DATE"
+            cp "$BL2" "release-out/$BASE-bl2.bin"
+          done
+          cd release-out
+          for BASE in "${BASES[@]}"; do
+            sha256sum "$BASE"*.bin > "$BASE.sha256sums"
+            md5sum "$BASE"*.bin > "$BASE.md5sums"
+          done
+          case "${{ matrix.uboot }}" in
+            hanwckf) REPO=https://github.com/hanwckf/bl-mt798x ;;
+            yuzhii) REPO=https://github.com/Yuzhii0718/bl-mt798x-dhcpd ;;
+            *) echo "ERROR: 未知 U-Boot 套 ${{ matrix.uboot }}" >&2; exit 1 ;;
+          esac
+          { echo "## ${{ matrix.uboot }}"; echo
+            echo "上游基线：$(git -C ../src log -1 --format='%h %cs %s')"
+            echo; echo "### 上游重要提交（近一个月）"; echo
+            bash "$GITHUB_WORKSPACE/common/upstream-changelog.sh" "${{ matrix.uboot }}" "$REPO" || true
+          } > section.md
+          ls -lh; cat *.sha256sums
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-uboot-${{ matrix.uboot }}
+          path: release-out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: publish uboot release
+    needs: build
+    if: always() && !cancelled() && needs.build.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-uboot-*
+          path: artifacts
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          COUNT=$(find artifacts -name '*-fip.bin' | wc -l)
+          [ "$COUNT" -gt 0 ] || { echo "ERROR: 无 U-Boot 产物，不发布空 Release。" >&2; exit 1; }
+          DATE=$(date +%Y%m%d-%H%M)
+          {
+            echo "## 产物"
+            echo
+            find artifacts -type f -name '*-fip.bin' | sort | while read -r f; do
+              echo "- \`$(basename "$f")\`（$(stat -c%s "$f") 字节）"
+            done
+            echo
+            echo "## 本地修补"
+            echo
+            echo "- yuzhii：PR #107 布局切换修复（切布局旧 UBI 残留挂载、布局预选），上游合入后自动跳过"
+            echo "- hanwckf：救援页中英双语切换；build.sh 缺依赖误报成功改直接报错"
+            echo
+            for f in $(find artifacts -name section.md | sort); do cat "$f"; done
+          } > /tmp/notes.md
+          cat /tmp/notes.md
+          mapfile -t ASSETS < <(find artifacts -type f ! -name section.md | sort)
+          gh release create "wr30u-uboot-$DATE" "${ASSETS[@]}" \
+            --title "WR30U U-Boot · $DATE" \
+            --notes-file /tmp/notes.md

@@ -1,0 +1,56 @@
+From: Muse audit <noreply@localhost>
+Subject: [PATCH] mediatek: hnat: do not bind flows via VLAN dev with overridden MAC
+本地说明: HNAT VLAN+MAC 断流防护（immortalwrt-25.12、fanchmwrt）——VLAN 接口 MAC 被改写时不绑定硬件加速，改由 CPU 转发，防止 WiFi 测速归零与连接中断；正常 VLAN 不受影响。上游 chasey-dev#137 未修复前生效，修复后自动跳过。
+
+Issue chasey-dev/immortalwrt-mt798x-rebase#137: single-arm setup,
+lan bound to br-lan.y (802.1q VLAN device on a bridge) with a custom
+MAC override on br-lan.y. With HNAT on, WiFi client -> router iPerf
+drops to 0 bps from the second second (i.e. once the flow is bound
+into the PPE); HNAT off, or no MAC override, is fine.
+
+Root cause is not proven without hardware. What the code shows:
+hnat_ipv4/ipv6_get_nexthop() copies out->dev_addr (the overridden
+VLAN MAC) into hw_path.eth_src, and ppe_fill_L2_info() writes that
+as the PPE entry new_smac. The egress hardware port resolved by
+ndo_flow_offload_check is the bridge/WiFi port, whose BSSID/bridge
+MAC differs from the overridden address, so bound frames leave with
+a source MAC the WiFi side does not expect and get dropped, while
+the first (CPU) packets pass.
+
+Conservative fix: refuse to bind (return 0, keep CPU forwarding) when
+the egress device is a VLAN device whose MAC differs from its real
+device. This only disables HNAT acceleration for that exact
+topology; correctness is preserved and normal VLAN setups without a
+MAC override keep full acceleration. Remove once the real PPE/WED
+behaviour is confirmed on hardware.
+
+--- a/target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
++++ b/target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
+@@ -11,6 +11,7 @@
+ #include <linux/netfilter_bridge.h>
+ #include <linux/netfilter_ipv6.h>
+ #include <linux/if_bridge.h>
++#include <linux/if_vlan.h>
+ 
+ #include <net/arp.h>
+ #include <net/dsfield.h>
+@@ -4175,6 +4175,19 @@ static unsigned int mtk_hnat_nf_post_routing(
+ 	}
+ 
+ 	hw_path.dev = (struct net_device *)out;
++
++	/* VLAN device with an overridden MAC (e.g. br-lan.y with a
++	 * custom address): the PPE entry would be programmed with
++	 * that address as new_smac while egress resolves to the
++	 * bridge/WiFi port, and bound WiFi flows stall. Keep such
++	 * flows on the CPU path instead of binding them.
++	 */
++	if (is_vlan_dev(out)) {
++		struct net_device *real = vlan_dev_real_dev(out);
++
++		if (real && !ether_addr_equal(out->dev_addr, real->dev_addr))
++			return 0;
++	}
+ 
+ 	if (out->netdev_ops->ndo_flow_offload_check) {
+ 		out->netdev_ops->ndo_flow_offload_check(&hw_path);

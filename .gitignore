@@ -1,0 +1,7 @@
+# 本地编译/发布产物，不进仓库
+openwrt/
+src/
+artifacts/
+release-out/
+build.log
+*.tzst
