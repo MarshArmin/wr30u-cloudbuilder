@@ -1,0 +1,629 @@
+name: build wr30u cloudbuilder
+
+# WR30U Cloudbuilder 云编译自动化：下拉选固件，底层统一闭源硬件加速深度适配
+# 各固件保留自有风格、精简、功能不重复（见根 README）
+
+on:
+  # 每月 1 日 00:00（北京时间）自动全编八套（immortalwrt 闭源两版+fanchmwrt 两版+x-wrt 两版+openwrt 两版）（UTC 月末 16:00 = 北京时间次月 1 日 00:00，守卫步过滤非月末日；各套默认分支+默认开关）
+  schedule:
+    - cron: "0 16 28-31 * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: '固件（all=八套全部并行编译；closed=闭源 mt_wifi，open=开源 mt76）'
+        required: true
+        type: choice
+        options: [all, immortalwrt-25.12-closed, immortalwrt-24.10-closed, fanchmwrt-closed, fanchmwrt-open, x-wrt-open, x-wrt-closed, openwrt-open, openwrt-closed]
+        default: immortalwrt-25.12-closed
+      custom_branch:
+        description: 自定义上游分支（仅单套时填，all/定时不生效；留空=该套默认分支）
+        required: false
+        type: string
+        default: ""
+      with_slim:
+        description: 精简（砍重复/无 USB 包）
+        type: boolean
+        default: true
+      with_preset:
+        description: 预置（默认 IP + 特色主题）
+        type: boolean
+        default: true
+      with_chinese:
+        description: 中文语言包
+        type: boolean
+        default: true
+      with_accel:
+        description: 硬件加速
+        type: boolean
+        default: true
+      with_feature:
+        description: 特色 fwx（仅 fanchmwrt 两版）
+        type: boolean
+        default: true
+      with_nikki:
+        description: Nikki 代理
+        type: boolean
+        default: true
+      with_zram:
+        description: zram 内存压缩
+        type: boolean
+        default: true
+      with_adblock:
+        description: 去广告 adblock-fast
+        type: boolean
+        default: true
+      with_nlbwmon:
+        description: 流量统计 nlbwmon
+        type: boolean
+        default: false
+      with_arpbind:
+        description: IP/MAC 绑定 arpbind
+        type: boolean
+        default: false
+      with_wol:
+        description: 网络唤醒 wol
+        type: boolean
+        default: false
+      with_ccache:
+        description: 编译缓存（仅提速，不进固件）
+        type: boolean
+        default: true
+      release_tag:
+        description: 补编并入的既有 Release 标签（留空=新建；填了则校验批次后并入同一 Release）
+        required: false
+        type: string
+        default: ""
+      replace_existing:
+        description: 补编时允许替换 Release 中同套旧产物（默认禁止，防跨批次误合并）
+        type: boolean
+        default: false
+      new_release_tag:
+        description: 新建 Release 的指定标签（测试构建用，建为 prerelease 不抢 Latest；与 release_tag 互斥）
+        required: false
+        type: string
+        default: ""
+
+env:
+  WITH_SLIM: ${{ inputs.with_slim != false }}
+  WITH_NIKKI: ${{ inputs.with_nikki != false }}
+  WITH_PRESET: ${{ inputs.with_preset != false }}
+  WITH_CHINESE: ${{ inputs.with_chinese != false }}
+  WITH_ACCEL: ${{ inputs.with_accel != false }}
+  WITH_FEATURE: ${{ inputs.with_feature != false }}
+  WITH_CCACHE: ${{ inputs.with_ccache != false }}
+  WITH_ADBLOCK: ${{ inputs.with_adblock != false }}
+  WITH_NLBWMON: ${{ inputs.with_nlbwmon == true }}
+  WITH_ARPBIND: ${{ inputs.with_arpbind == true }}
+  WITH_WOL: ${{ inputs.with_wol == true }}
+  WITH_ZRAM: ${{ inputs.with_zram != false }}
+
+permissions:
+  contents: write
+
+# 同固件重复触发仅保留最新一轮，节约构建资源与时间
+concurrency:
+  group: wr30u-${{ github.event_name }}-${{ inputs.target }}-${{ inputs.release_tag }}-${{ inputs.new_release_tag }}-${{ inputs.custom_branch }}-${{ inputs.with_slim }}${{ inputs.with_nikki }}${{ inputs.with_preset }}${{ inputs.with_chinese }}${{ inputs.with_accel }}${{ inputs.with_feature }}${{ inputs.with_ccache }}${{ inputs.with_adblock }}${{ inputs.with_nlbwmon }}${{ inputs.with_arpbind }}${{ inputs.with_wol }}${{ inputs.with_zram }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: schedule guard
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        run: |
+          # 定时 cron 为 UTC 月末 16:00（=北京时间次月1日00:00），28-31 日触发；
+          # 仅当北京时间已是 1 日才放行，手动触发恒放行
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$(TZ=Asia/Shanghai date +%d)" = "01" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "非北京时间每月1日，跳过"
+          fi
+  audit:
+    name: static audit
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Audit eight firmware configs
+        run: bash common/audit-configs.sh .
+  build:
+    needs: [guard, audit]
+    if: needs.guard.outputs.run == 'true'
+    name: build ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    # all=8 任务 matrix 并行（公开仓库免费额度内）；单选时 matrix 只有一套。
+    # fail-fast 关：一套失败不取消其余，成功的汇总进一个 Release（publish job）。
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.target == 'all') && '[{"target":"immortalwrt-25.12-closed"},{"target":"immortalwrt-24.10-closed"},{"target":"fanchmwrt-closed"},{"target":"fanchmwrt-open"},{"target":"x-wrt-open"},{"target":"x-wrt-closed"},{"target":"openwrt-open"},{"target":"openwrt-closed"}]' || format('[{{"target":"{0}"}}]', inputs.target)) }}
+    timeout-minutes: 180
+    env:
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "true"
+      CCACHE_NOHASHDIR: "true"
+      CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime,pch_defines,system_headers
+      FORCE_UNSAFE_CONFIGURE: "1"
+      DEBIAN_FRONTEND: noninteractive
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: protocol.version
+      GIT_CONFIG_VALUE_0: "2"
+      GIT_CONFIG_KEY_1: fetch.parallel
+      GIT_CONFIG_VALUE_1: "8"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space and install build dependencies
+        run: |
+          (sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true) &
+          FREE_PID=$!
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint \
+            binutils bison build-essential bzip2 ccache clang cmake cpio curl \
+            device-tree-compiler flex gawk gcc-multilib g++-multilib gettext \
+            genisoimage git gperf haveged help2man intltool libc6-dev-i386 \
+            libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev \
+            libpython3-dev libreadline-dev libssl-dev libtool llvm lrzsz \
+            msmtp ninja-build p7zip p7zip-full patch pkgconf python3 \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip \
+            vim wget xmlto xxd zlib1g-dev zstd
+          wait $FREE_PID || true
+          df -h
+
+      - name: Load firmware definition
+        id: fw
+        run: |
+          TARGET="${{ matrix.target }}"
+          CUSTOM="${{ inputs.custom_branch }}"
+          if [ "${{ inputs.target }}" = "all" ] || [ "${{ github.event_name }}" = "schedule" ]; then CUSTOM=""; echo "全编模式: $TARGET，custom_branch 不生效"; fi
+          # 八套映射表（唯一事实来源）：下拉 target -> firmwares/<fw>/<variant>/，产物名即 target
+          case "$TARGET" in
+            immortalwrt-25.12-closed) FW="immortalwrt"; VARIANT="25.12-closed" ;;
+            immortalwrt-24.10-closed) FW="immortalwrt"; VARIANT="24.10-closed" ;;
+            fanchmwrt-closed)         FW="fanchmwrt"; VARIANT="closed" ;;
+            fanchmwrt-open)           FW="fanchmwrt"; VARIANT="open" ;;
+            x-wrt-open)               FW="x-wrt"; VARIANT="open" ;;
+            x-wrt-closed)             FW="x-wrt"; VARIANT="closed" ;;
+            openwrt-open)             FW="openwrt"; VARIANT="open" ;;
+            openwrt-closed)           FW="openwrt"; VARIANT="closed" ;;
+            *) echo "ERROR: 未知固件 $TARGET，见根 README 八套对照表。" >&2; exit 1 ;;
+          esac
+          FW_DIR="firmwares/$FW/$VARIANT"
+          FW_LABEL="$TARGET"
+          echo "fw=$FW" >> "$GITHUB_OUTPUT"
+          echo "variant=$VARIANT" >> "$GITHUB_OUTPUT"
+          echo "fw_dir=$FW_DIR" >> "$GITHUB_OUTPUT"
+          echo "fw_label=$FW_LABEL" >> "$GITHUB_OUTPUT"
+          set -a; . "$FW_DIR/source.env"; set +a
+          # 分支：custom_branch 填了用它（单套），否则该套默认分支
+          BRANCH="${CUSTOM:-$SOURCE_BRANCH}"
+          # SOURCE_BRANCH=auto：按 SOURCE_BRANCH_PATTERN 取上游最新分支（版本号排序），不固定
+          if [ "$BRANCH" = "auto" ]; then
+            BRANCH=$(git ls-remote --heads "$SOURCE_REPO" "refs/heads/$SOURCE_BRANCH_PATTERN" | sed 's|.*/||' | sort -V | tail -1)
+            [ -n "$BRANCH" ] || { echo "ERROR: $SOURCE_REPO 无匹配 $SOURCE_BRANCH_PATTERN 的分支" >&2; exit 1; }
+            echo "auto 最新分支: $BRANCH"
+          fi
+          echo "repo=$SOURCE_REPO" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "branch_slug=$(echo "$BRANCH" | tr '/' '-')" >> "$GITHUB_OUTPUT"
+          echo "version=$VARIANT" >> "$GITHUB_OUTPUT"
+          echo "layout=$LAYOUT" >> "$GITHUB_OUTPUT"
+          echo "style=$STYLE" >> "$GITHUB_OUTPUT"
+          FEAT="$WITH_FEATURE"; [ "$FW" = "fanchmwrt" ] || FEAT=false
+          NIKKI="$WITH_NIKKI"
+          OPTS="slim$WITH_SLIM-nikki$NIKKI-preset$WITH_PRESET-zh$WITH_CHINESE-accel$WITH_ACCEL-feat$FEAT-ad$WITH_ADBLOCK-nlbw$WITH_NLBWMON-arp$WITH_ARPBIND-wol$WITH_WOL-zram$WITH_ZRAM"
+          echo "opts=$(echo "$OPTS" | sed 's/true/1/g; s/false/0/g')" >> "$GITHUB_OUTPUT"
+          echo "cache_period=$(TZ=Asia/Shanghai date +%Y%m)" >> "$GITHUB_OUTPUT"
+          echo "started_epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo "开关: $OPTS"
+          cat "$FW_DIR/source.env"
+          echo "选择: $FW_LABEL -> 分支: $BRANCH（默认分支: $SOURCE_BRANCH）$STYLE"
+          if [ "$BRANCH" != "$SOURCE_BRANCH" ]; then
+            echo "注意: 非默认分支，config/diy 按默认分支适配，断言可能失败，失败会尽早停。"
+          fi
+
+      - name: Clone source (closed-driver base)
+        run: |
+          git clone --depth 1 --single-branch --no-tags -b "${{ steps.fw.outputs.branch }}" \
+            "${{ steps.fw.outputs.repo }}" openwrt
+          cd openwrt && git log -1 --format='base commit: %H %cs'
+
+      # 缓存（P0 修复）：ccache 按固件独立 key（v4），dl 共享但独立 key。
+      # 旧 v3 共享 key 被取消任务 always() 保存的残缺缓存占死（54.7MB），
+      # actions/cache 不可变导致整月无法更新。保存只在成功后（见后），
+      # 失败/取消任务禁止保存，防残缺缓存污染。ccache 按内容哈希命中，
+      # 按套分 key 避免八套并行先到先得、互相挤占；单套上限 1G，
+      # 八套总量控制在仓库缓存配额内。dl 为带版本源码包、逐包校验哈希，
+      # 共享安全，但与 ccache 分开 key 以免一损俱损。
+      - name: Restore ccache (per-target)
+        if: inputs.with_ccache != false
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/.ccache
+          key: wr30u-ccache-v4-${{ matrix.target }}-${{ steps.fw.outputs.cache_period }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            wr30u-ccache-v4-${{ matrix.target }}-${{ steps.fw.outputs.cache_period }}-
+            wr30u-ccache-v4-${{ matrix.target }}-
+      - name: Restore download cache (shared)
+        if: inputs.with_ccache != false
+        id: dlcache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/dl
+          key: wr30u-dl-v4-${{ steps.fw.outputs.cache_period }}
+          restore-keys: |
+            wr30u-dl-v4-
+
+      - name: Update and install feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load config and diy-part1
+        run: |
+          FW="${{ steps.fw.outputs.fw }}"
+          cp "${{ steps.fw.outputs.fw_dir }}/config" openwrt/.config
+          [ "$WITH_CCACHE" = "true" ] && echo "CONFIG_CCACHE=y" >> openwrt/.config || true
+          mkdir -p openwrt/.cloudbuilder && cp -r common firmwares openwrt/.cloudbuilder/
+          cd openwrt
+          set -o pipefail
+          bash ".cloudbuilder/common/apply-options.sh" "$FW" 2>&1 | tee build.log
+          bash ".cloudbuilder/${{ steps.fw.outputs.fw_dir }}/diy-part1.sh" 2>&1 | tee -a build.log
+
+      - name: Defconfig and diy-part2 assertions
+        working-directory: openwrt
+        run: |
+          set -o pipefail
+          cp .config /tmp/config.before-defconfig
+          make defconfig 2>&1 | tee -a build.log
+          # 记录 defconfig 引入/删除的关键符号变化（上游新符号可见性），
+          # 不吞错：出现 (NEW) 交互询问痕迹直接失败并提示补 not set 审计
+          if grep -q '(NEW)' build.log; then echo "ERROR: defconfig 出现 (NEW) 新符号询问，见 build.log" >&2; grep '(NEW)' build.log >&2; exit 1; fi
+          diff /tmp/config.before-defconfig .config > /tmp/config.defconfig.diff || true
+          echo "defconfig 符号变化行数: $(wc -l < /tmp/config.defconfig.diff)"
+          bash ".cloudbuilder/${{ steps.fw.outputs.fw_dir }}/diy-part2.sh" 2>&1 | tee -a build.log
+
+      # 双层 toolchain 缓存（借鉴 Actions-OpenWrt-MT798X）：
+      # 第一层 actions/cache，第二层 Release 备份（cache 被淘汰也能恢复）；
+      # 命中跳过 tools/toolchain 编译（全量编译的大头），未命中编完立刻双存，
+      # 后面固件编译再失败，下一轮也不用从零编工具链。
+      # key 不带固件名，按工具链输入内容定身份：tools/toolchain 全文件（含补丁）
+      # + 工具链相关 .config 项全同才共用同一份（如同源闭源/开源两版、以及
+      # 工具链输入恰好一致的不同上游）；任一不同哈希即不同，自动分开不串用。
+      - name: Generate toolchain cache key
+        if: inputs.with_ccache != false
+        id: tc-key
+        working-directory: openwrt
+        run: |
+          TARGET=$(grep '^CONFIG_TARGET_BOARD=' .config | cut -d'"' -f2)
+          SUBTARGET=$(grep '^CONFIG_TARGET_SUBTARGET=' .config | cut -d'"' -f2)
+          TOOLS_HASH=$({ find tools toolchain -type f -exec md5sum {} + 2>/dev/null | sort -k2; \
+            grep -E '^CONFIG_(GCC_VERSION|BINUTILS_VERSION|LIBC|MUSL|KERNEL|USE_MUSL|USE_GLIBC|TARGET_ARCH_PACKAGES|TARGET_CPU_TYPE|TARGET_OPTIMIZATION|SOFT_FLOAT|HARD_FLOAT)' .config | sort; } \
+            | md5sum | cut -d' ' -f1)
+          CACHE_PREFIX="toolchain-shared-${TARGET}-${SUBTARGET}"
+          CACHE_KEY="${CACHE_PREFIX}-${TOOLS_HASH:0:16}"
+          echo "cache-key=$CACHE_KEY" >> "$GITHUB_OUTPUT"
+          echo "cache-prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
+          echo "toolchain cache key: $CACHE_KEY"
+
+      - name: Restore toolchain from actions/cache
+        if: inputs.with_ccache != false
+        id: tc-cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            openwrt/staging_dir/host*
+            openwrt/staging_dir/tool*
+          key: ${{ steps.tc-key.outputs.cache-key }}
+
+      - name: Restore toolchain from Release backup
+        if: inputs.with_ccache != false && steps.tc-cache-restore.outputs.cache-hit != 'true'
+        id: tc-release-restore
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd openwrt
+          CACHE_KEY="${{ steps.tc-key.outputs.cache-key }}"
+          ASSET_NAME="${CACHE_KEY}.tzst"
+          echo "restored=false" >> "$GITHUB_OUTPUT"
+          gh release view toolchain-cache --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || exit 0
+          gh release view toolchain-cache --repo "$GITHUB_REPOSITORY" \
+            --json assets -q '.assets[].name' 2>/dev/null | grep -qx "$ASSET_NAME" || exit 0
+          echo "从 Release 下载工具链: $ASSET_NAME"
+          gh release download toolchain-cache --repo "$GITHUB_REPOSITORY" \
+            -p "$ASSET_NAME" -D . || exit 0
+          tar -I unzstd -xf "$ASSET_NAME" || tar -xf "$ASSET_NAME"
+          rm -f "$ASSET_NAME"
+          echo "restored=true" >> "$GITHUB_OUTPUT"
+          echo "Release 工具链备份恢复成功"
+
+      - name: Handle toolchain
+        if: inputs.with_ccache != false
+        id: toolchain
+        working-directory: openwrt
+        run: |
+          CACHE_HIT="${{ steps.tc-cache-restore.outputs.cache-hit }}"
+          RELEASE_HIT="${{ steps.tc-release-restore.outputs.restored }}"
+          if [ "$CACHE_HIT" = "true" ]; then
+            echo "actions/cache 命中，跳过工具链编译"
+            echo "need_save_cache=false" >> "$GITHUB_OUTPUT"
+            echo "need_save_release=false" >> "$GITHUB_OUTPUT"
+          elif [ "$RELEASE_HIT" = "true" ]; then
+            echo "Release 备份命中，跳过工具链编译并回写 actions/cache"
+            echo "need_save_cache=true" >> "$GITHUB_OUTPUT"
+            echo "need_save_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "无可用工具链缓存，开始编译 tools + toolchain"
+            make tools/install -j$(($(nproc) + 1)) || make tools/install -j1 V=s
+            make toolchain/install -j$(($(nproc) + 1)) || make toolchain/install -j1 V=s
+            echo "need_save_cache=true" >> "$GITHUB_OUTPUT"
+            echo "need_save_release=true" >> "$GITHUB_OUTPUT"
+          fi
+          # 去掉 Makefile 里 tools/toolchain 的 stamp 依赖，后续 make 不重编工具链
+          sed -i 's/ $(tool.*\/stamp-compile)//' Makefile
+          grep -n "stamp-compile" Makefile | head -5 || true
+
+      - name: Save toolchain to actions/cache
+        continue-on-error: true
+        if: inputs.with_ccache != false && steps.toolchain.outputs.need_save_cache == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            openwrt/staging_dir/host*
+            openwrt/staging_dir/tool*
+          key: ${{ steps.tc-key.outputs.cache-key }}
+
+      - name: Save toolchain to Release backup
+        continue-on-error: true
+        if: inputs.with_ccache != false && steps.toolchain.outputs.need_save_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd openwrt
+          CACHE_KEY="${{ steps.tc-key.outputs.cache-key }}"
+          CACHE_PREFIX="${{ steps.tc-key.outputs.cache-prefix }}"
+          tar -I zstdmt -cf "${CACHE_KEY}.tzst" staging_dir/host* staging_dir/tool*
+          ls -lh "${CACHE_KEY}.tzst"
+          if ! gh release view toolchain-cache --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create toolchain-cache --repo "$GITHUB_REPOSITORY" \
+              --title "Toolchain Cache" \
+              --notes "自动生成的工具链缓存，请勿手动删除" \
+              --prerelease --latest=false
+          fi
+          # 不在此删旧备份：共用前缀下并行任务的工具链哈希各不相同，
+          # 按前缀删会误删其他任务刚上传的备份；旧资产保留待人工清理。
+          gh release upload toolchain-cache "${CACHE_KEY}.tzst" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          rm -f "${CACHE_KEY}.tzst"
+          echo "工具链已备份到 Release"
+
+      - name: Download and compile
+        working-directory: openwrt
+        run: |
+          echo "cores: $(nproc)"
+          find dl -path dl/go-mod-cache -prune -o -type f -size -1024c -delete 2>/dev/null || true
+          set -o pipefail
+          make download -j32 2>&1 | tee build.log
+          make -j$(($(nproc) + 1)) 2>&1 | tee -a build.log || { echo '并行编译失败，清 Go 缓存与 yq 后单线程重试'; rm -rf ~/.cache/go-build dl/go-mod-cache tmp/go-build; make package/feeds/packages/yq/clean V=s || true; make -j1 V=s 2>&1 | tee -a build.log; }
+          ccache -d .ccache -s || true
+          du -sh .ccache dl 2>/dev/null || true
+
+      # initramfs 精简版：临时启动只作救援/验证，不带 Nikki 与 adblock-fast。
+      # initramfs 与 sysupgrade 共用同一 rootfs 配置，无法单靠开关区分，
+      # 故完整版编完后关掉两组包增量重编一遍，只取精简 initramfs，
+      # sysupgrade 与 manifest 恢复完整版。两开关本就全关时跳过。
+      - name: Build slim initramfs (no Nikki/adblock)
+        working-directory: openwrt
+        run: |
+          if [ "$WITH_NIKKI" != "true" ] && [ "$WITH_ADBLOCK" != "true" ]; then
+            echo "Nikki/adblock 均关，initramfs 已是精简版，跳过重编"; exit 0
+          fi
+          set -o pipefail
+          find bin/targets -type f \( -name '*wr30u*sysupgrade*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -print0 \
+            | tar --null -cf /tmp/full-out.tar -T -
+          tar -tf /tmp/full-out.tar
+          # OpenWrt 源码根没有 scripts/config 可执行文件（那是目录），
+          # 直接改 .config 写 =n（与 common/lib.sh set_sym 同口径），
+          # 不许 || true 吞错（run #49 八套因此全在精简步失败）。
+          for p in luci-app-nikki nikki mihomo-meta luci-i18n-nikki-zh-cn yq \
+                   adblock-fast luci-app-adblock-fast luci-i18n-adblock-fast-zh-cn; do
+            sed -i -E "/^CONFIG_PACKAGE_${p}=/d; /^# CONFIG_PACKAGE_${p} is not set\$/d" .config
+            echo "CONFIG_PACKAGE_${p}=n" >> .config
+          done
+          rm -f files/etc/uci-defaults/97-nikki-version-cache
+          make defconfig 2>&1 | tee -a build.log
+          for p in luci-app-nikki nikki mihomo-meta adblock-fast luci-app-adblock-fast; do
+            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+              echo "ERROR: defconfig 后精简配置仍含 CONFIG_PACKAGE_${p}=y" >&2; exit 1
+            fi
+          done
+          make -j$(($(nproc) + 1)) 2>&1 | tee -a build.log || make -j1 V=s 2>&1 | tee -a build.log
+          # 全部 manifest 都查（24.10 双设备可能多份，head -1 会误选）
+          while IFS= read -r MANIFEST; do
+            for p in luci-app-nikki nikki mihomo-meta adblock-fast luci-app-adblock-fast; do
+              if grep -q "^$p - " "$MANIFEST"; then
+                echo "ERROR: 精简 initramfs 仍含 $p（$MANIFEST）" >&2; exit 1
+              fi
+            done
+          done < <(find bin/targets -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*')
+          echo "精简 initramfs 断言通过：无 Nikki/adblock"
+          find bin/targets -name '*wr30u*initramfs*' -exec ls -lh {} \;
+          find bin/targets -type f \( -name '*wr30u*sysupgrade*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -delete
+          tar -xf /tmp/full-out.tar
+          rm -f /tmp/full-out.tar
+          echo "完整版 sysupgrade/manifest 已恢复，initramfs 为精简版"
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.target }}
+          path: openwrt/build.log
+          if-no-files-found: ignore
+
+      - name: Verify manifest (no silent drop, no duplicates)
+        working-directory: openwrt
+        run: |
+          # 产物唯一性/双格式 initramfs/布局/manifest 校验统一走
+          # common/verify-artifacts.sh（单一事实来源，P0）；
+          # 本步只保留 manifest 包清单检查。
+          MANIFEST=$(bash .cloudbuilder/common/verify-artifacts.sh build bin/targets "${{ steps.fw.outputs.layout }}")
+          mapfile -t MANIFESTS < <(echo "$MANIFEST")
+          MANIFEST="${MANIFESTS[0]}"
+          echo "manifest: $MANIFEST"; cat "$MANIFEST"
+          fail=0
+          FW="${{ steps.fw.outputs.fw }}"
+          # 开关开了查在、关了查不在（见 common/lib.sh）
+          case "$FW" in
+            fanchmwrt) REQ=""; [ "$WITH_FEATURE" = "true" ] && REQ="luci-theme-fanchmwrt fwxd kmod-fwx luci-app-fwx-dashboard" ;;
+            x-wrt) REQ="luci-theme-x-wrt"; [ "$WITH_ACCEL" = "true" ] && REQ="$REQ kmod-natflow luci-app-natflow-users" ;;
+            openwrt) REQ="luci-theme-bootstrap" ;;
+            *) REQ="luci-theme-argon" ;;
+          esac
+          ABSENT=""
+          if [ "$WITH_NIKKI" = "true" ]; then
+            REQ="$REQ luci-app-nikki nikki mihomo-meta yq"
+          else ABSENT="$ABSENT luci-app-nikki nikki mihomo-meta"; fi
+          if [ "$WITH_ADBLOCK" = "true" ]; then
+            REQ="$REQ adblock-fast luci-app-adblock-fast"
+          else ABSENT="$ABSENT adblock-fast luci-app-adblock-fast luci-app-adblock"; fi
+          if [ "$WITH_NLBWMON" = "true" ]; then REQ="$REQ nlbwmon luci-app-nlbwmon";
+          else ABSENT="$ABSENT nlbwmon luci-app-nlbwmon"; fi
+          if [ "$WITH_ARPBIND" = "true" ]; then REQ="$REQ luci-app-arpbind";
+          else ABSENT="$ABSENT luci-app-arpbind"; fi
+          if [ "$WITH_WOL" = "true" ]; then REQ="$REQ luci-app-wol etherwake";
+          else ABSENT="$ABSENT luci-app-wol etherwake"; fi
+          if [ "$WITH_ZRAM" = "true" ]; then REQ="$REQ zram-swap kmod-zram";
+          else ABSENT="$ABSENT zram-swap"; fi
+          echo "manifest 必查: $REQ"
+          echo "manifest 应缺席: $ABSENT"
+          for p in $REQ; do
+            grep -q "^$p - " "$MANIFEST" || { echo "ERROR: manifest 缺 $p" >&2; fail=1; }
+          done
+          [ "$WITH_SLIM" = "true" ] && ABSENT="$ABSENT luci-app-openclash luci-app-passwall luci-app-passwall2 luci-app-mosdns luci-app-smartdns"
+          for p in $ABSENT; do
+            grep -q "^$p - " "$MANIFEST" && echo "WARN: manifest 仍有 $p（依赖带入，开关已关）"
+          done
+          [ "$fail" -eq 0 ]
+          find bin/targets \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' \) -exec ls -lh {} \;
+
+      # 成品改名：短名 <固件>-wr30u-<布局>-<日期>-sysupgrade.bin / -initramfs-*，manifest 同前缀
+      # （原名 mediatek-filogic-xiaomi_mi-router-... 太长且底座名开头易混淆；custom 构建带分支名）
+      - name: Rename firmware files
+        run: |
+          FW="${{ steps.fw.outputs.fw_label }}"
+          BASE="$FW-wr30u-${{ steps.fw.outputs.layout }}-$(date +%Y%m%d)"
+          case "$FW" in fanchmwrt-closed|x-wrt-closed|openwrt-closed) [ "$WITH_ACCEL" != "true" ] && BASE="wr30u-${{ steps.fw.outputs.layout }}-$FW-R1-EXPERIMENTAL-$(date +%Y%m%d)";; esac
+          [ -n "${{ inputs.custom_branch }}" ] && [ "${{ inputs.target }}" != "all" ] && BASE="$BASE-${{ steps.fw.outputs.branch_slug }}"
+          find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) | while read -r f; do
+            dir=$(dirname "$f"); base=$(basename "$f")
+            case "$base" in
+              *sysupgrade*) new="$BASE-sysupgrade.bin" ;;
+              *initramfs-factory.ubi) new="$BASE-initramfs-factory.ubi" ;;
+              *initramfs-kernel.bin)  new="$BASE-initramfs-kernel.bin" ;;
+              *initramfs*)  new="$BASE-initramfs.${base##*.}" ;;
+              *.manifest)   new="$BASE.manifest" ;;
+            esac
+            if [ "$base" != "$new" ]; then
+              [ ! -e "$dir/$new" ] || { echo "ERROR: 改名目标已存在，拒绝覆盖: $dir/$new" >&2; exit 1; }
+              mv "$f" "$dir/$new"; echo "$base -> $new"
+            fi
+          done
+          find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -exec ls -lh {} \;
+
+      # 只生成本套版本/更新/文件数据和 meta，publish job 合并为三段 Release
+      - name: Prepare release section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FW_LABEL: ${{ steps.fw.outputs.fw_label }}
+          VERSION: ${{ steps.fw.outputs.version }}
+          BRANCH: ${{ steps.fw.outputs.branch }}
+          LAYOUT: ${{ steps.fw.outputs.layout }}
+          STYLE: ${{ steps.fw.outputs.style }}
+          REPO: ${{ steps.fw.outputs.repo }}
+          OPTS: ${{ steps.fw.outputs.opts }}
+          CCACHE_HIT: ${{ steps.ccache.outputs.cache-hit }}
+          DL_HIT: ${{ steps.dlcache.outputs.cache-hit }}
+          TOOLCHAIN_HIT: ${{ steps.tc-cache-restore.outputs.cache-hit }}
+          BUILD_STARTED_EPOCH: ${{ steps.fw.outputs.started_epoch }}
+        run: |
+          CONFIG_HASH_OVERRIDE=$(cat "${{ steps.fw.outputs.fw_dir }}/config" "${{ steps.fw.outputs.fw_dir }}/source.env" "${{ steps.fw.outputs.fw_dir }}/diy-part1.sh" "${{ steps.fw.outputs.fw_dir }}/diy-part2.sh" common/*.sh | sha256sum | cut -c1-16)
+          export CONFIG_HASH_OVERRIDE
+          bash common/release-section.sh
+
+      # 缓存保存（P0）：只在前面全部成功时保存。禁止 always()——
+      # 取消/失败任务保存的残缺缓存会占死不可变 key（旧 v3 教训）。
+      # 精确命中时不重复保存。
+      - name: Save ccache (per-target, success only)
+        continue-on-error: true
+        if: success() && inputs.with_ccache != false && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/.ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Save download cache (shared, success only)
+        continue-on-error: true
+        if: success() && inputs.with_ccache != false && steps.dlcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/dl
+          key: ${{ steps.dlcache.outputs.cache-primary-key }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.fw.outputs.fw_label }}-wr30u-${{ steps.fw.outputs.layout }}-${{ steps.fw.outputs.opts }}
+          path: release-out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  # 汇总发布：一个 Release 固定三段——本地补丁与改动/版本与关键组件、
+  # 各固件近一个月更新项、合并文件表。产物为各套主文件、initramfs
+  # 临时启动镜像与各套一个 sha256sums。一套失败其余照常发布。
+  publish:
+    name: publish release
+    concurrency:
+      group: publish-${{ inputs.release_tag || inputs.new_release_tag || github.run_id }}
+      cancel-in-progress: false
+    needs: build
+    if: always() && !cancelled() && needs.build.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: artifacts
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          NEW_RELEASE_TAG: ${{ inputs.new_release_tag }}
+          EXPECTED_COUNT: ${{ (github.event_name == 'schedule' || inputs.target == 'all') && 8 || 1 }}
+          REPLACE_EXISTING: ${{ inputs.replace_existing }}
+        run: |
+          bash common/publish-release.sh artifacts \
+            "${{ github.event_name == 'schedule' && '每月定时全编' || '手动' }}" \
+            "${{ needs.build.result }}"

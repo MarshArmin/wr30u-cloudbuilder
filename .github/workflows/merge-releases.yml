@@ -1,0 +1,50 @@
+name: Merge firmware releases
+on:
+  workflow_dispatch:
+    inputs:
+      source_tags: {description: "Source release tags", required: true, type: string}
+      new_tag: {description: "Merged release tag", required: true, type: string}
+      new_title: {description: "Merged release title", required: true, type: string}
+permissions: {contents: write}
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_TAGS: ${{ inputs.source_tags }}
+      NEW_TAG: ${{ inputs.new_tag }}
+      NEW_TITLE: ${{ inputs.new_title }}
+    steps:
+      - name: Download and verify
+        run: |
+          set -euo pipefail
+          mkdir -p assets bodies
+          for tag in $SOURCE_TAGS; do gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir assets --clobber; gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .body > "bodies/$tag.md"; done
+          cd assets; for sums in *.sha256sums; do sha256sum -c "$sums"; done
+      - name: Notes
+        run: |
+          python3 - <<'PY'
+          import os,re
+          tags=os.environ["SOURCE_TAGS"].split(); order=["immortalwrt-25.12-closed","immortalwrt-24.10-closed","fanchmwrt-closed","fanchmwrt-open","x-wrt-open","x-wrt-closed","openwrt-open","openwrt-closed"]; bodies={}
+          for tag in tags:
+           for name in order:
+            if tag.startswith(name+"-wr30u-"): bodies[name]=open(f"bodies/{tag}.md").read()
+          def sec(b,h):
+           m=re.search(r"## "+re.escape(h)+r"\n(.*?)(?=\n## |\Z)",b,re.S); return m.group(1).strip() if m else ""
+          s1=[sec(bodies[order[0]],"本地补丁与改动、版本与关键组件").split("\n### ")[0].strip()]
+          for n in order: s1.append("### "+sec(bodies[n],"本地补丁与改动、版本与关键组件").split("\n### ",1)[1].strip())
+          s2=[sec(bodies[n],"各固件近一个月更新项") for n in order]; rows=[]; tail=""
+          for n in order:
+           s=sec(bodies[n],"文件"); rows += [ln for ln in s.splitlines() if ln.startswith("| "+n+" |")]; tail=s.split("\n\n",1)[1] if "\n\n" in s else tail
+          notes="手动 · 2026-12-18\n\n## 本地补丁与改动、版本与关键组件\n\n"+"\n\n".join(s1)+"\n\n## 各固件近一个月更新项\n\n"+"\n\n".join(s2)+"\n\n## 文件\n\n| 固件 | 主文件（写入固化） | 大小 | 临时启动镜像（initramfs） | 大小 | 校验文件 |\n|---|---|---|---|---|---|\n"+"\n".join(rows)+"\n\n"+tail+"\n"; open("notes.md","w").write(notes)
+          PY
+      - name: Create merged
+        run: |
+          set -euo pipefail
+          gh release create "$NEW_TAG" assets/* --repo "$GITHUB_REPOSITORY" --title "$NEW_TITLE" --notes-file notes.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$NEW_TAG" --jq '.assets|length')" = "$(ls assets|wc -l)"
+      - name: Delete sources
+        run: |
+          set -euo pipefail
+          for tag in $SOURCE_TAGS; do gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes; done
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 20
