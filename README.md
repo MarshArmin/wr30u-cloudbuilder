@@ -102,36 +102,23 @@ tar tzf wr30u-stock-backup.tar.gz
 5. 立即设置 root 密码，再配置 WiFi、拨号与订阅。
 6. 验证双频 WiFi、4 个网口、联网与硬件加速状态，并重启一次确认配置不丢失。
 
-### 临时启动镜像（initramfs）
+### initramfs 镜像（两种用法，务必分清）
 
-每套固件的 Release 除 sysupgrade 主文件外，还附带一个 initramfs 临时启动镜像。两者用途不同，不得混用：
+每套固件的 Release 除 sysupgrade 主文件外，还附带 initramfs 精简镜像（不带 Nikki 与 adblock-fast）。它有两种文件、两种用法，效果完全不同：
 
-| 文件 | 是否写入闪存 | 重启后 | 用途 |
-| --- | --- | --- | --- |
-| `sysupgrade.bin` | 是，写入固化 | 保留新系统与配置 | 正式安装、升级 |
-| initramfs 镜像 | 否，仅加载到内存运行 | 自动回到原系统，临时改动全部消失 | 刷入前验证、故障救援、对比试用 |
+| 文件与用法 | 是否写入闪存 | 重启后 |
+| --- | --- | --- |
+| `sysupgrade.bin` 正式刷入 | 是 | 保留新系统与配置 |
+| `initramfs-factory.ubi` 在 U-Boot 救援页面上传 | **是，写入闪存** | **仍是该 initramfs 系统**，只是配置不持久保存 |
+| `initramfs-kernel.bin` 在运行系统中用 `sysupgrade` 加载 | 否，仅内存运行 | 回到闪存中的原系统 |
 
-**实现原理：** 在 U-Boot 救援页面上传 initramfs 后，启动程序将其加载到内存中运行，内核与根文件系统均驻留内存，不挂载、不改写闪存中的系统分区与配置区。因此只要不在临时系统中主动执行刷机、写入分区等操作，原系统的固件、配置与数据均不丢失，重启或断电后即恢复原状；临时系统中所做的配置修改与软件安装则不会保存。
+**注意：** 救援页面上传 factory.ubi 不是临时体验，它会替换闪存中的系统。只想临时验证、重启还原的，必须在当前运行系统中用 sysupgrade 加载 kernel.bin。无论哪种，验证前先备好当前系统的完整备份与恢复方法。
 
-**用途：**
-
-- 正式刷入前验证该套固件能否正常启动，以及双频 WiFi、4 个网口、无线驱动与加速功能是否正常，避免刷入后才发现无法使用。
-- 在多套固件之间对比试用，无须反复刷写闪存。
-- 现有系统损坏时临时进入系统，备份数据或重新刷入 sysupgrade 主文件。
-
-**精简说明：** initramfs 为精简版，不带 Nikki 与 adblock-fast，以减小镜像体积与内存占用；因此它只能验证启动与硬件功能，不能验证代理与去广告效果，完整功能以 sysupgrade 主文件为准。临时系统占用内存运行，256 MB 内存下不适合长期使用或安装大型软件包。
-
-**使用方法：**
-
-1. 下载目标固件对应的 initramfs 镜像与该套的 `sha256sums`，在同一目录执行 `sha256sum -c <校验文件>` 验证完整性。stock 布局为 `initramfs-factory.ubi`，112m-nmbm 布局为 `initramfs-kernel.bin`。
-2. 断电后按住复位键上电并保持 5–10 秒，电脑网线直连 LAN 口，浏览器打开 `192.168.1.1` 进入救援页面。
-3. 选择与该套固件一致的布局档位（stock 选择 default 档，112m-nmbm 选择 112m 档），上传 initramfs 镜像。机型与布局必须匹配，临时启动不等于无风险，选错镜像可能无法启动，此时重启即可回到原系统。
-4. 等待启动完成后登录管理页面（默认 `192.168.30.1`，X-Wrt 为 `192.168.15.1`，root 初始密码为空），验证双频 WiFi、网口与联网状态。
-5. 验证通过后，重新进入救援页面上传同套固件的 `sysupgrade.bin` 正式写入；不写入则直接重启，回到原系统。
+**精简说明：** initramfs 不带 Nikki 与 adblock-fast，只能验证启动与硬件功能，不能验证代理与去广告效果；256 MB 内存下不适合长期使用。
 
 ### 恢复方法
 
-- **固件损坏：** 按住复位键上电进入救援页面，选择正确布局档位，重新上传 sysupgrade 固件；也可先用 initramfs 临时启动镜像进入系统备份数据，方法见上文“临时启动镜像（initramfs）”。
+- **固件损坏：** 按住复位键上电进入救援页面，选择正确布局档位，重新上传 sysupgrade 固件；也可先用 initramfs 镜像进入系统备份数据，方法与注意事项见上文“initramfs 镜像（两种用法，务必分清）”。
 - **恢复原厂系统：** 救援页面选择 stock 档位并上传原厂固件；或使用全分区备份逐分区写回系统分区后重启。
 - **恢复原厂 U-Boot：** 在当前系统 SSH 中将备份包内的 FIP 分区文件写回 FIP 分区，重启后恢复原厂启动程序，救援页面同时失效。
 - **Factory 分区：** 严禁写入其他机器的备份；仅在本机 Factory 分区确认损坏时，才可写回本机备份。
@@ -181,4 +168,4 @@ README.md            本文件：八套对照、写入流程
 
 ## 引用与许可
 
-本仓库仅负责选型、配置与构建编排，版权归各上游作者所有，使用时遵守其许可证。固件源码来自 chasey-dev、padavanonly、FanchmWrt、X-Wrt、OpenWrt、ImmortalWrt；闭源 mt_wifi 来自 MediaTek SDK。U-Boot 源码来自 Yuzhii0718 与 hanwckf。插件与工具包括 Nikki、adblock-fast、xmir-patcher。版本与关键组件见对应 Release 说明；Release 产物为各套主文件（sysupgrade，写入固化）、initramfs 精简临时启动镜像（不带 Nikki 与 adblock-fast，重启后不保留）与一个 sha256sums 校验文件。
+本仓库仅负责选型、配置与构建编排，版权归各上游作者所有，使用时遵守其许可证。固件源码来自 chasey-dev、padavanonly、FanchmWrt、X-Wrt、OpenWrt、ImmortalWrt；闭源 mt_wifi 来自 MediaTek SDK。U-Boot 源码来自 Yuzhii0718 与 hanwckf。插件与工具包括 Nikki、adblock-fast、xmir-patcher。版本与关键组件见对应 Release 说明；Release 产物为各套主文件（sysupgrade，写入固化）、initramfs 精简镜像（不带 Nikki 与 adblock-fast；factory.ubi 救援页上传写闪存，kernel.bin 经 sysupgrade 加载才只进内存）与一个 sha256sums 校验文件。
