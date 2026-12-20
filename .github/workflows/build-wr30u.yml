@@ -88,18 +88,18 @@ on:
         default: ""
 
 env:
-  WITH_SLIM: ${{ inputs.with_slim != false }}
-  WITH_NIKKI: ${{ inputs.with_nikki != false }}
-  WITH_PRESET: ${{ inputs.with_preset != false }}
-  WITH_CHINESE: ${{ inputs.with_chinese != false }}
-  WITH_ACCEL: ${{ inputs.with_accel != false }}
-  WITH_FEATURE: ${{ inputs.with_feature != false }}
-  WITH_CCACHE: ${{ inputs.with_ccache != false }}
-  WITH_ADBLOCK: ${{ inputs.with_adblock != false }}
-  WITH_NLBWMON: ${{ inputs.with_nlbwmon != false }}
+  WITH_SLIM: ${{ github.event_name != 'workflow_dispatch' || inputs.with_slim != false }}
+  WITH_NIKKI: ${{ github.event_name != 'workflow_dispatch' || inputs.with_nikki != false }}
+  WITH_PRESET: ${{ github.event_name != 'workflow_dispatch' || inputs.with_preset != false }}
+  WITH_CHINESE: ${{ github.event_name != 'workflow_dispatch' || inputs.with_chinese != false }}
+  WITH_ACCEL: ${{ github.event_name != 'workflow_dispatch' || inputs.with_accel != false }}
+  WITH_FEATURE: ${{ github.event_name != 'workflow_dispatch' || inputs.with_feature != false }}
+  WITH_CCACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.with_ccache != false }}
+  WITH_ADBLOCK: ${{ github.event_name != 'workflow_dispatch' || inputs.with_adblock != false }}
+  WITH_NLBWMON: ${{ github.event_name != 'workflow_dispatch' || inputs.with_nlbwmon != false }}
   WITH_ARPBIND: ${{ inputs.with_arpbind == true }}
   WITH_WOL: ${{ inputs.with_wol == true }}
-  WITH_ZRAM: ${{ inputs.with_zram != false }}
+  WITH_ZRAM: ${{ github.event_name != 'workflow_dispatch' || inputs.with_zram != false }}
 
 permissions:
   contents: write
@@ -253,7 +253,7 @@ jobs:
       # 四套总量控制在仓库缓存配额内。dl 为带版本源码包、逐包校验哈希，
       # 共享安全，但与 ccache 分开 key 以免一损俱损。
       - name: Restore ccache (per-target)
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: ccache
         uses: actions/cache/restore@v4
         with:
@@ -263,7 +263,7 @@ jobs:
             wr30u-ccache-v4-${{ matrix.target }}-${{ steps.fw.outputs.cache_period }}-
             wr30u-ccache-v4-${{ matrix.target }}-
       - name: Restore download cache (shared)
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: dlcache
         uses: actions/cache/restore@v4
         with:
@@ -310,7 +310,7 @@ jobs:
       # + 工具链相关 .config 项全同才共用同一份（如同源闭源/开源两版、以及
       # 工具链输入恰好一致的不同上游）；任一不同哈希即不同，自动分开不串用。
       - name: Generate toolchain cache key
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: tc-key
         working-directory: openwrt
         run: |
@@ -326,7 +326,7 @@ jobs:
           echo "toolchain cache key: $CACHE_KEY"
 
       - name: Restore toolchain from actions/cache
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: tc-cache-restore
         uses: actions/cache/restore@v4
         with:
@@ -336,7 +336,7 @@ jobs:
           key: ${{ steps.tc-key.outputs.cache-key }}
 
       - name: Restore toolchain from Release backup
-        if: inputs.with_ccache != false && steps.tc-cache-restore.outputs.cache-hit != 'true'
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false && steps.tc-cache-restore.outputs.cache-hit != 'true'
         id: tc-release-restore
         continue-on-error: true
         env:
@@ -358,7 +358,7 @@ jobs:
           echo "Release 工具链备份恢复成功"
 
       - name: Handle toolchain
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: toolchain
         working-directory: openwrt
         run: |
@@ -385,7 +385,7 @@ jobs:
 
       - name: Save toolchain to actions/cache
         continue-on-error: true
-        if: inputs.with_ccache != false && steps.toolchain.outputs.need_save_cache == 'true'
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false && steps.toolchain.outputs.need_save_cache == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -395,7 +395,7 @@ jobs:
 
       - name: Save toolchain to Release backup
         continue-on-error: true
-        if: inputs.with_ccache != false && steps.toolchain.outputs.need_save_release == 'true'
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false && steps.toolchain.outputs.need_save_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -528,7 +528,7 @@ jobs:
           find bin/targets \( -iname '*wr30u*sysupgrade*' -o -iname '*wr30u*initramfs*' \) -exec ls -lh {} \;
 
       - name: B-stage static check (closed minimal only)
-        if: matrix.target == 'immortalwrt-25.12-closed' && inputs.with_accel == false
+        if: matrix.target == 'immortalwrt-25.12-closed' && inputs.with_accel == false && github.event_name == 'workflow_dispatch'
         working-directory: openwrt
         run: bash .cloudbuilder/common/b-stage-check.sh post 2>&1 | tee -a build.log
 
@@ -580,14 +580,14 @@ jobs:
       # 精确命中时不重复保存。
       - name: Save ccache (per-target, success only)
         continue-on-error: true
-        if: success() && inputs.with_ccache != false && steps.ccache.outputs.cache-hit != 'true'
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.with_ccache != false) && steps.ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt/.ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Save download cache (shared, success only)
         continue-on-error: true
-        if: success() && inputs.with_ccache != false && steps.dlcache.outputs.cache-hit != 'true'
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.with_ccache != false) && steps.dlcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt/dl
