@@ -67,7 +67,7 @@ while IFS='|' read -r target dir driver layout; do
   grep -qE "wr30u-$layout.*=y" "$cfg" \
     || err "$target 设备符号布局不是 $layout"
 
-  # 八套共性：initramfs + zram
+  # 四套共性：initramfs + zram
   grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y' "$cfg" \
     || err "$target 缺 CONFIG_TARGET_ROOTFS_INITRAMFS=y"
   grep -q '^CONFIG_PACKAGE_kmod-zram=y' "$cfg" \
@@ -86,7 +86,7 @@ while IFS='|' read -r target dir driver layout; do
     grep -q '^CONFIG_PACKAGE_kmod-mt7915e=y' "$cfg" \
       && err "$target 闭源套不应选 kmod-mt7915e（mt76）"
     case "$target" in
-      fanchmwrt-closed|x-wrt-closed|openwrt-closed)
+      __none__)
         for sym in $MTK_OFF; do
           grep -q "^# $sym is not set" "$cfg" \
             || err "$target 移植闭源缺关闭项: # $sym is not set"
@@ -118,4 +118,4 @@ $SETS
 EOF
 
 [ "$fail" -eq 0 ] || { echo "audit-configs 失败" >&2; exit 1; }
-echo "audit-configs 全部通过（八套）"
+echo "audit-configs 全部通过（四套）"

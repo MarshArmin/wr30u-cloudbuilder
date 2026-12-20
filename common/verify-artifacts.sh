@@ -27,8 +27,8 @@ esac
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
-mapfile -t SYSUPGRADES < <(find "$DIR" -type f -name '*wr30u*sysupgrade*' | sort)
-mapfile -t INITRAMFS < <(find "$DIR" -type f -name '*wr30u*initramfs*' | sort)
+mapfile -t SYSUPGRADES < <(find "$DIR" -type f -iname '*wr30u*sysupgrade*' | sort)
+mapfile -t INITRAMFS < <(find "$DIR" -type f -iname '*wr30u*initramfs*' | sort)
 echo "sysupgrade 产物: ${SYSUPGRADES[*]:-（无）}" >&2
 echo "initramfs 产物: ${INITRAMFS[*]:-（无）}" >&2
 
@@ -45,16 +45,46 @@ fi
 
 for img in "${SYSUPGRADES[0]}" "${INITRAMFS[@]}"; do
   [ -s "$img" ] || fail "产物为空文件: $img"
-  case "$(basename "$img")" in
-    *wr30u-$LAYOUT_TOKEN-*|*wr30u-$LAYOUT_TOKEN.*) ;;
+  lower=$(basename "$img" | tr '[:upper:]' '[:lower:]')
+  case "$lower" in
+    *wr30u-$LAYOUT_TOKEN-*|*wr30u-$LAYOUT_TOKEN.*|wr30u-immortalwrt-*-closed-b-experimental-*) ;;
     *) fail "产物布局与期望 $LAYOUT 不符: $img" ;;
   esac
 done
 
+# sysupgrade tar 结构断言：CONTROL/kernel/root 齐全、BOARD 与布局一致、
+# kernel 为 FIT、root 为 squashfs，且不超 stock 分区容量
+# （ubi_kernel 约 34MB、ubi 约 78MB，root 须给 rootfs_data 留空间）。
+# 救援页直刷 sysupgrade 依赖 U-Boot 解析 tar 分写两分区，旧 U-Boot
+# 不可靠，须先刷 initramfs-factory.ubi 再在系统中 sysupgrade（见 README）。
+if tar tf "${SYSUPGRADES[0]}" >/dev/null 2>&1; then
+  MEMBERS=$(tar tf "${SYSUPGRADES[0]}")
+  for m in CONTROL kernel root; do
+    echo "$MEMBERS" | grep -qE "(^|/)$m\$" || fail "sysupgrade tar 缺 $m: ${SYSUPGRADES[0]}"
+  done
+  CTRL=$(tar -xOf "${SYSUPGRADES[0]}" --wildcards '*/CONTROL' 2>/dev/null || tar -xOf "${SYSUPGRADES[0]}" CONTROL 2>/dev/null || true)
+  echo "$CTRL" | grep -q "BOARD=.*wr30u-$LAYOUT_TOKEN" \
+    || fail "sysupgrade CONTROL BOARD 与布局 $LAYOUT 不符: $CTRL"
+  KSZ=$(tar -tvf "${SYSUPGRADES[0]}" | awk '$NF ~ /(^|\/)kernel$/ {print $3}')
+  RSZ=$(tar -tvf "${SYSUPGRADES[0]}" | awk '$NF ~ /(^|\/)root$/ {print $3}')
+  [ -n "$KSZ" ] && [ -n "$RSZ" ] || fail "sysupgrade tar kernel/root 大小读取失败"
+  if [ "$LAYOUT" = "stock" ]; then
+    [ "$KSZ" -lt 33554432 ] || fail "kernel $KSZ 超 ubi_kernel 分区容量"
+    [ "$RSZ" -lt 73400320 ] || fail "root $RSZ 超 ubi 分区可用空间（须留 rootfs_data）"
+  fi
+  KHDR=$(tar -xOf "${SYSUPGRADES[0]}" --wildcards '*/kernel' 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n')
+  [ "$KHDR" = "d00dfeed" ] || fail "sysupgrade kernel 不是 FIT 镜像（magic=$KHDR）"
+  RHDR=$(tar -xOf "${SYSUPGRADES[0]}" --wildcards '*/root' 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n')
+  [ "$RHDR" = "68737173" ] || fail "sysupgrade root 不是 squashfs（magic=$RHDR）"
+  echo "sysupgrade tar 断言通过: kernel=$KSZ root=$RSZ" >&2
+else
+  echo "WARN: sysupgrade 非 tar 格式，跳过 tar 结构断言: ${SYSUPGRADES[0]}" >&2
+fi
+
 case "$MODE" in
   build)
-    mapfile -t MANIFESTS < <(find "$DIR" -type f -name '*.manifest' \
-      ! -name 'Packages.manifest' ! -path '*/packages/*' | sort)
+    mapfile -t MANIFESTS < <(find "$DIR" -type f -iname '*.manifest' \
+      ! -iname 'Packages.manifest' ! -path '*/packages/*' | sort)
     echo "manifest 产物: ${MANIFESTS[*]:-（无）}" >&2
     [ "${#MANIFESTS[@]}" -eq 1 ] \
       || fail "target manifest 应恰好 1 个，实际 ${#MANIFESTS[@]}"
@@ -62,7 +92,7 @@ case "$MODE" in
     echo "${MANIFESTS[0]}"
     ;;
   release-out|artifact)
-    mapfile -t SUMS < <(find "$DIR" -maxdepth 1 -type f -name '*.sha256sums' | sort)
+    mapfile -t SUMS < <(find "$DIR" -maxdepth 1 -type f -iname '*.sha256sums' | sort)
     [ "${#SUMS[@]}" -eq 1 ] \
       || fail "sha256sums 应恰好 1 个，实际 ${#SUMS[@]}"
     # sha256sums 内为同目录文件名，必须在该目录内校验

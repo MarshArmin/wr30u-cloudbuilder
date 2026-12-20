@@ -4,6 +4,10 @@ name: build wr30u uboot
 # issues 修复清单见 uboot/README.md；补丁在 uboot/patches/，上游已合入则自动跳过
 
 on:
+  # testing 分支：改动 .github/testing-build/uboot 触发两套测试编译（prerelease）
+  push:
+    branches: [testing]
+    paths: ['.github/testing-build/uboot']
   # 每月 1 日 00:00（北京时间）自动编两套 U-Boot（均为 multi-layout）（UTC 月末 16:00 = 北京时间次月 1 日 00:00，守卫步过滤非月末日，与固件全编同刻；定时触发无 inputs，按 all 处理）
   schedule:
     - cron: "0 16 28-31 * *"
@@ -222,6 +226,12 @@ jobs:
           } > /tmp/notes.md
           cat /tmp/notes.md
           mapfile -t ASSETS < <(find artifacts -type f ! -name section.md | sort)
-          gh release create "wr30u-uboot-$DATE" "${ASSETS[@]}" \
-            --title "WR30U U-Boot · $DATE" \
-            --notes-file /tmp/notes.md
+          if [ "${{ github.ref_name }}" = "testing" ]; then
+            gh release create "wr30u-uboot-testing-$DATE" "${ASSETS[@]}" \
+              --title "WR30U U-Boot testing · $DATE" --prerelease --latest=false \
+              --notes-file /tmp/notes.md
+          else
+            gh release create "wr30u-uboot-$DATE" "${ASSETS[@]}" \
+              --title "WR30U U-Boot · $DATE" \
+              --notes-file /tmp/notes.md
+          fi

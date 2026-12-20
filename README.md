@@ -1,33 +1,31 @@
 # WR30U Cloudbuilder
 
-小米 WR30U 的固件与 U-Boot 云端构建仓库：八套固件、两套 U-Boot，全部由本仓库从上游源码自主构建，每月自动发布一次。
+> **分支说明：** `main` 仅保留已真机验证可正常运行的版本；`testing` 存放全部未经真机测试的构建（未测试闭源固件、界面与统计改造、U-Boot 修复等），其产物以 prerelease 发布，验证通过后才合入 `main`。本说明随分支内容变化，`testing` 分支另含未测试闭源三套（fanchmwrt-closed、x-wrt-closed、openwrt-closed）与 immortalwrt-24.10-closed。
 
-> English: Automated cloud builds of eight firmware variants and two U-Boot variants for the Xiaomi WR30U router, rebuilt monthly from the latest upstream sources.
+小米 WR30U 的固件与 U-Boot 云端构建仓库：四套固件、两套 U-Boot，全部由本仓库从上游源码自主构建，每月自动发布一次。
+
+> English: Automated cloud builds of four firmware variants and two U-Boot variants for the Xiaomi WR30U router, rebuilt monthly from the latest upstream sources.
 
 ## 适用范围
 
 - 设备：小米 WR30U（MT7981B、256 MB 内存、128 MB NAND、WiFi 6 AX3000、4 个千兆网口、无 USB）。
-- 八套固件的差异见下表，本仓库不作推荐。
+- 四套固件的差异见下表，本仓库不作推荐。
 - 全部产物均从上游源码构建，不使用第三方预编译包；不预置任何账号、WiFi 密码或订阅地址，刷入后由使用者自行配置。
 
 > **警告：** 不同分区布局的固件不可混刷。操作风险由操作者自行承担。
 
-## 固件对比（八套）
+## 固件对比（四套）
 
-命名统一：产物名 `<固件>-<版本>`，`closed` 为闭源 mt_wifi 版，`open` 为开源 mt76 版；immortalwrt 另按上游版本分 25.12/24.10。目录与产物一一对应：`firmwares/<固件>/<版本>/`。immortalwrt 闭源版取自 chasey-dev、padavanonly 的专用闭源仓库，不再另编同款开源版；fanchmwrt、x-wrt、openwrt 的闭源版为本仓库移植，保留其开源原生版。
+命名统一：产物名 `<固件>-<版本>`，`closed` 为闭源 mt_wifi 版，`open` 为开源 mt76 版；目录与产物一一对应：`firmwares/<固件>/<版本>/`。immortalwrt 闭源版取自 chasey-dev 的专用闭源仓库；fanchmwrt、x-wrt、openwrt 为开源原生版。
 
 | # | 产物名 | 目录 | 上游 | 驱动/加速 | 布局 | workflow 下拉选 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | immortalwrt-25.12-closed | `firmwares/immortalwrt/25.12-closed/` | chasey-dev ImmortalWrt 25.12 滚动分支 | 闭源 mt_wifi，HNAT/WARP | stock | immortalwrt-25.12-closed |
-| 2 | immortalwrt-24.10-closed | `firmwares/immortalwrt/24.10-closed/` | padavanonly ImmortalWrt 2410 滚动分支 | 闭源 mt_wifi，HNAT/WARP | stock | immortalwrt-24.10-closed |
-| 3 | fanchmwrt-closed | `firmwares/fanchmwrt/closed/` | FanchmWrt 最新正式版（自动选取）+ 闭源移植 | 闭源 mt_wifi，HNAT/WARP，fwx | stock | fanchmwrt-closed |
-| 4 | fanchmwrt-open | `firmwares/fanchmwrt/open/` | FanchmWrt 最新正式版（自动选取） | 开源 mt76，flow offload，fwx | stock | fanchmwrt-open |
-| 5 | x-wrt-open | `firmwares/x-wrt/open/` | X-Wrt master 滚动分支 | 开源 mt76，natflow | 112m-nmbm | x-wrt-open |
-| 6 | x-wrt-closed | `firmwares/x-wrt/closed/` | X-Wrt master + 闭源移植 | 闭源 mt_wifi，HNAT/WARP，natflow | stock | x-wrt-closed |
-| 7 | openwrt-open | `firmwares/openwrt/open/` | OpenWrt 官方 openwrt-25.12 滚动分支 | 开源 mt76，flow offload | stock | openwrt-open |
-| 8 | openwrt-closed | `firmwares/openwrt/closed/` | OpenWrt 官方 openwrt-25.12 + 闭源移植 | 闭源 mt_wifi，HNAT/WARP | stock | openwrt-closed |
+| 2 | fanchmwrt-open | `firmwares/fanchmwrt/open/` | FanchmWrt 最新正式版（自动选取） | 开源 mt76，flow offload，fwx | stock | fanchmwrt-open |
+| 3 | x-wrt-open | `firmwares/x-wrt/open/` | X-Wrt master 滚动分支 | 开源 mt76，natflow | 112m-nmbm | x-wrt-open |
+| 4 | openwrt-open | `firmwares/openwrt/open/` | OpenWrt 官方 openwrt-25.12 滚动分支 | 开源 mt76，flow offload | stock | openwrt-open |
 
-共同点：八套均预装 Nikki、adblock-fast、zram、中文界面与各固件特色主题，默认精简非必要组件，root 初始密码为空。各插件的开关与默认值见 `common/README.md`。确切上游版本与内核版本以对应 Release 说明为准（滚动分支每次构建取最新提交）。
+共同点：四套均预装 Nikki、adblock-fast、zram、中文界面与各固件特色主题，默认精简非必要组件，root 初始密码为空。各插件的开关与默认值见 `common/README.md`。确切上游版本与内核版本以对应 Release 说明为准（滚动分支每次构建取最新提交）。
 
 ## 固件与 U-Boot 的对应关系
 
@@ -35,7 +33,7 @@
 
 | 固件布局 | 对应固件 | 应写入的 U-Boot |
 | --- | --- | --- |
-| stock | 除 x-wrt 开源版外的七套 | Yuzhii0718 multi-layout 变体（或 hanwckf multi-layout），救援页选择 default 档 |
+| stock | 除 x-wrt 开源版外的三套 | Yuzhii0718 multi-layout 变体（或 hanwckf multi-layout），救援页选择 default 档 |
 | 112m-nmbm | x-wrt | Yuzhii0718 multi-layout 变体（或 hanwckf multi-layout），救援页选择 112m 档 |
 
 ## 写入流程
@@ -96,7 +94,7 @@ tar tzf wr30u-stock-backup.tar.gz
 ### 5. 写入固件
 
 1. 在救援页面选择与固件一致的布局档位（stock 选择 default 档，112m-nmbm 选择 112m 档）。
-2. 上传对应的 `sysupgrade.bin` 文件并确认写入。
+2. **stock 布局必须先刷 `initramfs-factory.ubi`**：旧版 U-Boot 救援页直接解析 `sysupgrade.bin` 并分写内核与系统分区的路径不可靠（切换布局或启动失败后旧 UBI 残留挂载，固件可能写错分区导致无法开机）。先在救援页面上传 `initramfs-factory.ubi` 并等待重启进入系统，再在系统管理页面或 SSH 中以 `sysupgrade` 刷入 `sysupgrade.bin`。带 PR #107 布局切换修复的新版 U-Boot 经真机验证前，同样按此顺序操作。
 3. 等待写入完成并自动重启，约 2–5 分钟；期间不得断电或拔网线。
 4. 电脑重新获取地址后登录管理页面（默认 `192.168.30.1`，X-Wrt 为 `192.168.15.1`，root 初始密码为空）。
 5. 立即设置 root 密码，再配置 WiFi、拨号与订阅。
@@ -110,15 +108,15 @@ tar tzf wr30u-stock-backup.tar.gz
 | --- | --- | --- |
 | `sysupgrade.bin` 正式刷入 | 是 | 保留新系统与配置 |
 | `initramfs-factory.ubi` 在 U-Boot 救援页面上传 | **是，写入闪存** | **仍是该 initramfs 系统**，只是配置不持久保存 |
-| `initramfs-kernel.bin` 在运行系统中用 `sysupgrade` 加载 | 否，仅内存运行 | 回到闪存中的原系统 |
+| `initramfs-kernel.bin` 在运行系统中用 `sysupgrade` 加载 | **是，写入闪存**（真机实测） | **仍是该 initramfs 系统** |
 
-**注意：** 救援页面上传 factory.ubi 不是临时体验，它会替换闪存中的系统。只想临时验证、重启还原的，必须在当前运行系统中用 sysupgrade 加载 kernel.bin。无论哪种，验证前先备好当前系统的完整备份与恢复方法。
+**注意：** 救援页面上传 factory.ubi 与 sysupgrade 加载 kernel.bin 都会写入闪存、替换当前系统，均不是临时体验。真正的临时启动只有 U-Boot 将内核加载到内存运行（须先只读确认真机环境变量），本仓库不提供该路径。无论哪种，验证前先备好当前系统的完整备份与恢复方法。
 
 **精简说明：** initramfs 不带 Nikki 与 adblock-fast，只能验证启动与硬件功能，不能验证代理与去广告效果；256 MB 内存下不适合长期使用。
 
 ### 恢复方法
 
-- **固件损坏：** 按住复位键上电进入救援页面，选择正确布局档位，重新上传 sysupgrade 固件；也可先用 initramfs 镜像进入系统备份数据，方法与注意事项见上文“initramfs 镜像（两种用法，务必分清）”。
+- **固件损坏：** 按住复位键上电进入救援页面，选择正确布局档位，先上传 `initramfs-factory.ubi` 进入系统，再刷入 `sysupgrade.bin`（见上文写入固件第 2 步）；initramfs 同样写入闪存，注意事项见上文“initramfs 镜像（两种用法，务必分清）”。
 - **恢复原厂系统：** 救援页面选择 stock 档位并上传原厂固件；或使用全分区备份逐分区写回系统分区后重启。
 - **恢复原厂 U-Boot：** 在当前系统 SSH 中将备份包内的 FIP 分区文件写回 FIP 分区，重启后恢复原厂启动程序，救援页面同时失效。
 - **Factory 分区：** 严禁写入其他机器的备份；仅在本机 Factory 分区确认损坏时，才可写回本机备份。
@@ -149,19 +147,19 @@ tar tzf wr30u-stock-backup.tar.gz
 
 ```
 .github/workflows/
-  build-wr30u.yml    固件构建：八套映射表在 Load firmware definition 一步，all/定时全编八套
+  build-wr30u.yml    固件构建：四套映射表在 Load firmware definition 一步，all/定时全编四套
   build-uboot.yml    U-Boot 构建：hanwckf / yuzhii 两套 multi-layout
-common/              八套共用：开关定义（lib.sh）、闭源移植（closed-transplant.sh）、
+common/              四套共用：开关定义（lib.sh）、
                      首次启动预置（preset.sh）、构建断言（assert.sh）、Release 说明生成
-firmwares/           四固件共八套，目录与产物名一一对应（见上表）
-  immortalwrt/       25.12-closed / 24.10-closed
+firmwares/           四套固件，目录与产物名一一对应（见上表）
+  immortalwrt/       25.12-closed
   fanchmwrt/         closed / open
   x-wrt/             closed / open
   openwrt/           closed / open
     <版本>/          每版固定四件：source.env（上游源码定义）、config（构建配置）、
                      diy-part1.sh（构建前定制）、diy-part2.sh（构建后定制）
 uboot/               U-Boot 本地补丁与上游 issues 修复清单
-README.md            本文件：八套对照、写入流程
+README.md            本文件：四套对照、写入流程
 ```
 
 新增一版固件的方法：在 `firmwares/<固件>/` 下新建版本目录并放入上述四件，再在 `build-wr30u.yml` 映射表与全编 matrix 各加一行，最后更新本文件对照表。

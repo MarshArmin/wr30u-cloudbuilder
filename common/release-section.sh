@@ -20,11 +20,11 @@ if [ "$IS_FANCHM" = "1" ] && [ "${WITH_FEATURE:-}" = "true" ]; then
 fi
 
 # 主文件与 initramfs 临时启动镜像进 release-out，publish job 汇总上传
-find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' \) \
+find openwrt/bin/targets -type f \( -iname '*wr30u*sysupgrade*' -o -iname '*wr30u*initramfs*' \) \
   -exec cp {} "$OUT/" \;
-SYSUPGRADE=$(find "$OUT" -maxdepth 1 -name '*wr30u*sysupgrade*' | head -1)
+SYSUPGRADE=$(find "$OUT" -maxdepth 1 -iname '*wr30u*sysupgrade*' | head -1)
 [ -n "$SYSUPGRADE" ] || { echo "ERROR: release-out 没有 sysupgrade 成品" >&2; exit 1; }
-mapfile -t INITRAMFS_FILES < <(find "$OUT" -maxdepth 1 -name '*wr30u*initramfs*' | sort)
+mapfile -t INITRAMFS_FILES < <(find "$OUT" -maxdepth 1 -iname '*wr30u*initramfs*' | sort)
 INITRAMFS_NAMES=""
 for f in "${INITRAMFS_FILES[@]}"; do
   [ -n "$INITRAMFS_NAMES" ] && INITRAMFS_NAMES="$INITRAMFS_NAMES + "
@@ -69,7 +69,7 @@ esac
 CLOSED_BASE=""
 [ -f openwrt/.wr30u-closed-base ] && CLOSED_BASE=$(cat openwrt/.wr30u-closed-base)
 
-MANIFEST=$(find openwrt/bin/targets -type f -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' | head -1)
+MANIFEST=$(find openwrt/bin/targets -type f -iname '*.manifest' ! -iname 'Packages.manifest' ! -path '*/packages/*' | head -1)
 pkg_version() {
   awk -v p="$1" '$1 == p && $2 == "-" { print $3; exit }' "$MANIFEST"
 }
@@ -121,7 +121,8 @@ import hashlib, json, os, sys, time
 out = os.path.dirname(sys.argv[1])
 artifacts = []
 for name in sorted(os.listdir(out)):
-    if "wr30u" in name and ("sysupgrade" in name or "initramfs" in name):
+    lower=name.lower()
+    if "wr30u" in lower and ("sysupgrade" in lower or "initramfs" in lower):
         data = open(os.path.join(out, name), "rb").read()
         artifacts.append({"name": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
 started = int(os.environ.get("BUILD_STARTED_EPOCH") or 0)

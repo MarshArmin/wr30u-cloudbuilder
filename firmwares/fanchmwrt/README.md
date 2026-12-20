@@ -4,7 +4,6 @@
 
 | 目录 | 产物名 | 驱动/加速 |
 | --- | --- | --- |
-| `closed/` | fanchmwrt-closed | 闭源 mt_wifi/HNAT/WARP，由 diy-part1 经 `common/closed-transplant.sh` 从 chasey-dev 25.12 移植 |
 | `open/` | fanchmwrt-open | 开源 mt76 + flow offload，与官方发布固件一致 |
 
-workflow 选法见根 README 八套对照表。
+workflow 选法见根 README 四套对照表。

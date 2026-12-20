@@ -4,7 +4,11 @@ name: build wr30u cloudbuilder
 # 各固件保留自有风格、精简、功能不重复（见根 README）
 
 on:
-  # 每月 1 日 00:00（北京时间）自动全编八套（immortalwrt 闭源两版+fanchmwrt 两版+x-wrt 两版+openwrt 两版）（UTC 月末 16:00 = 北京时间次月 1 日 00:00，守卫步过滤非月末日；各套默认分支+默认开关）
+  # testing 分支：改动 .github/testing-build/fanchmwrt-open 触发单套测试编译（prerelease）
+  push:
+    branches: [testing]
+    paths: ['.github/testing-build/fanchmwrt-open']
+  # 每月 1 日 00:00（北京时间）自动全编四套（immortalwrt 闭源两版+fanchmwrt 两版+x-wrt 两版+openwrt 两版）（UTC 月末 16:00 = 北京时间次月 1 日 00:00，守卫步过滤非月末日；各套默认分支+默认开关）
   schedule:
     - cron: "0 16 28-31 * *"
   workflow_dispatch:
@@ -55,7 +59,7 @@ on:
       with_nlbwmon:
         description: 流量统计 nlbwmon
         type: boolean
-        default: false
+        default: true
       with_arpbind:
         description: IP/MAC 绑定 arpbind
         type: boolean
@@ -92,7 +96,7 @@ env:
   WITH_FEATURE: ${{ inputs.with_feature != false }}
   WITH_CCACHE: ${{ inputs.with_ccache != false }}
   WITH_ADBLOCK: ${{ inputs.with_adblock != false }}
-  WITH_NLBWMON: ${{ inputs.with_nlbwmon == true }}
+  WITH_NLBWMON: ${{ inputs.with_nlbwmon != false }}
   WITH_ARPBIND: ${{ inputs.with_arpbind == true }}
   WITH_WOL: ${{ inputs.with_wol == true }}
   WITH_ZRAM: ${{ inputs.with_zram != false }}
@@ -144,7 +148,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.target == 'all') && '[{"target":"immortalwrt-25.12-closed"},{"target":"immortalwrt-24.10-closed"},{"target":"fanchmwrt-closed"},{"target":"fanchmwrt-open"},{"target":"x-wrt-open"},{"target":"x-wrt-closed"},{"target":"openwrt-open"},{"target":"openwrt-closed"}]' || format('[{{"target":"{0}"}}]', inputs.target)) }}
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"target":"fanchmwrt-open"}]' || (github.event_name == 'schedule' || inputs.target == 'all') && '[{"target":"immortalwrt-25.12-closed"},{"target":"immortalwrt-24.10-closed"},{"target":"fanchmwrt-closed"},{"target":"fanchmwrt-open"},{"target":"x-wrt-open"},{"target":"x-wrt-closed"},{"target":"openwrt-open"},{"target":"openwrt-closed"}]' || format('[{{"target":"{0}"}}]', inputs.target)) }}
     timeout-minutes: 180
     env:
       CCACHE_MAXSIZE: 1G
@@ -189,17 +193,17 @@ jobs:
           TARGET="${{ matrix.target }}"
           CUSTOM="${{ inputs.custom_branch }}"
           if [ "${{ inputs.target }}" = "all" ] || [ "${{ github.event_name }}" = "schedule" ]; then CUSTOM=""; echo "全编模式: $TARGET，custom_branch 不生效"; fi
-          # 八套映射表（唯一事实来源）：下拉 target -> firmwares/<fw>/<variant>/，产物名即 target
+          # 四套映射表（唯一事实来源）：下拉 target -> firmwares/<fw>/<variant>/，产物名即 target
           case "$TARGET" in
             immortalwrt-25.12-closed) FW="immortalwrt"; VARIANT="25.12-closed" ;;
             immortalwrt-24.10-closed) FW="immortalwrt"; VARIANT="24.10-closed" ;;
             fanchmwrt-closed)         FW="fanchmwrt"; VARIANT="closed" ;;
+            x-wrt-closed)             FW="x-wrt"; VARIANT="closed" ;;
+            openwrt-closed)           FW="openwrt"; VARIANT="closed" ;;
             fanchmwrt-open)           FW="fanchmwrt"; VARIANT="open" ;;
             x-wrt-open)               FW="x-wrt"; VARIANT="open" ;;
-            x-wrt-closed)             FW="x-wrt"; VARIANT="closed" ;;
             openwrt-open)             FW="openwrt"; VARIANT="open" ;;
-            openwrt-closed)           FW="openwrt"; VARIANT="closed" ;;
-            *) echo "ERROR: 未知固件 $TARGET，见根 README 八套对照表。" >&2; exit 1 ;;
+            *) echo "ERROR: 未知固件 $TARGET，见根 README 对照表。" >&2; exit 1 ;;
           esac
           FW_DIR="firmwares/$FW/$VARIANT"
           FW_LABEL="$TARGET"
@@ -245,8 +249,8 @@ jobs:
       # 旧 v3 共享 key 被取消任务 always() 保存的残缺缓存占死（54.7MB），
       # actions/cache 不可变导致整月无法更新。保存只在成功后（见后），
       # 失败/取消任务禁止保存，防残缺缓存污染。ccache 按内容哈希命中，
-      # 按套分 key 避免八套并行先到先得、互相挤占；单套上限 1G，
-      # 八套总量控制在仓库缓存配额内。dl 为带版本源码包、逐包校验哈希，
+      # 按套分 key 避免四套并行先到先得、互相挤占；单套上限 1G，
+      # 四套总量控制在仓库缓存配额内。dl 为带版本源码包、逐包校验哈希，
       # 共享安全，但与 ccache 分开 key 以免一损俱损。
       - name: Restore ccache (per-target)
         if: inputs.with_ccache != false
@@ -435,12 +439,12 @@ jobs:
             echo "Nikki/adblock 均关，initramfs 已是精简版，跳过重编"; exit 0
           fi
           set -o pipefail
-          find bin/targets -type f \( -name '*wr30u*sysupgrade*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -print0 \
+          find bin/targets -type f \( -iname '*wr30u*sysupgrade*' -o \( -iname '*.manifest' ! -iname 'Packages.manifest' ! -path '*/packages/*' \) \) -print0 \
             | tar --null -cf /tmp/full-out.tar -T -
           tar -tf /tmp/full-out.tar
           # OpenWrt 源码根没有 scripts/config 可执行文件（那是目录），
           # 直接改 .config 写 =n（与 common/lib.sh set_sym 同口径），
-          # 不许 || true 吞错（run #49 八套因此全在精简步失败）。
+          # 不许 || true 吞错（run #49 四套因此全在精简步失败）。
           for p in luci-app-nikki nikki mihomo-meta luci-i18n-nikki-zh-cn yq \
                    adblock-fast luci-app-adblock-fast luci-i18n-adblock-fast-zh-cn; do
             sed -i -E "/^CONFIG_PACKAGE_${p}=/d; /^# CONFIG_PACKAGE_${p} is not set\$/d" .config
@@ -461,10 +465,10 @@ jobs:
                 echo "ERROR: 精简 initramfs 仍含 $p（$MANIFEST）" >&2; exit 1
               fi
             done
-          done < <(find bin/targets -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*')
+          done < <(find bin/targets -iname '*.manifest' ! -iname 'Packages.manifest' ! -path '*/packages/*')
           echo "精简 initramfs 断言通过：无 Nikki/adblock"
-          find bin/targets -name '*wr30u*initramfs*' -exec ls -lh {} \;
-          find bin/targets -type f \( -name '*wr30u*sysupgrade*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -delete
+          find bin/targets -iname '*wr30u*initramfs*' -exec ls -lh {} \;
+          find bin/targets -type f \( -iname '*wr30u*sysupgrade*' -o \( -iname '*.manifest' ! -iname 'Packages.manifest' ! -path '*/packages/*' \) \) -delete
           tar -xf /tmp/full-out.tar
           rm -f /tmp/full-out.tar
           echo "完整版 sysupgrade/manifest 已恢复，initramfs 为精简版"
@@ -492,7 +496,7 @@ jobs:
           # 开关开了查在、关了查不在（见 common/lib.sh）
           case "$FW" in
             fanchmwrt) REQ=""; [ "$WITH_FEATURE" = "true" ] && REQ="luci-theme-fanchmwrt fwxd kmod-fwx luci-app-fwx-dashboard" ;;
-            x-wrt) REQ="luci-theme-x-wrt"; [ "$WITH_ACCEL" = "true" ] && REQ="$REQ kmod-natflow luci-app-natflow-users" ;;
+            x-wrt) REQ="luci-theme-x-wrt kmod-natflow luci-app-natflow-users" ;;
             openwrt) REQ="luci-theme-bootstrap" ;;
             *) REQ="luci-theme-argon" ;;
           esac
@@ -521,7 +525,12 @@ jobs:
             grep -q "^$p - " "$MANIFEST" && echo "WARN: manifest 仍有 $p（依赖带入，开关已关）"
           done
           [ "$fail" -eq 0 ]
-          find bin/targets \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' \) -exec ls -lh {} \;
+          find bin/targets \( -iname '*wr30u*sysupgrade*' -o -iname '*wr30u*initramfs*' \) -exec ls -lh {} \;
+
+      - name: B-stage static check (closed minimal only)
+        if: matrix.target == 'immortalwrt-25.12-closed' && inputs.with_accel == false
+        working-directory: openwrt
+        run: bash .cloudbuilder/common/b-stage-check.sh post 2>&1 | tee -a build.log
 
       # 成品改名：短名 <固件>-wr30u-<布局>-<日期>-sysupgrade.bin / -initramfs-*，manifest 同前缀
       # （原名 mediatek-filogic-xiaomi_mi-router-... 太长且底座名开头易混淆；custom 构建带分支名）
@@ -529,11 +538,10 @@ jobs:
         run: |
           FW="${{ steps.fw.outputs.fw_label }}"
           BASE="$FW-wr30u-${{ steps.fw.outputs.layout }}-$(date +%Y%m%d)"
-          case "$FW" in fanchmwrt-closed|x-wrt-closed|openwrt-closed) [ "$WITH_ACCEL" != "true" ] && BASE="wr30u-${{ steps.fw.outputs.layout }}-$FW-R1-EXPERIMENTAL-$(date +%Y%m%d)";; esac
           [ -n "${{ inputs.custom_branch }}" ] && [ "${{ inputs.target }}" != "all" ] && BASE="$BASE-${{ steps.fw.outputs.branch_slug }}"
-          find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) | while read -r f; do
+          find openwrt/bin/targets -type f \( -iname '*wr30u*sysupgrade*' -o -iname '*wr30u*initramfs*' -o \( -iname '*.manifest' ! -iname 'Packages.manifest' ! -path '*/packages/*' \) \) | while read -r f; do
             dir=$(dirname "$f"); base=$(basename "$f")
-            case "$base" in
+            case "$(printf %s "$base" | tr '[:upper:]' '[:lower:]')" in
               *sysupgrade*) new="$BASE-sysupgrade.bin" ;;
               *initramfs-factory.ubi) new="$BASE-initramfs-factory.ubi" ;;
               *initramfs-kernel.bin)  new="$BASE-initramfs-kernel.bin" ;;
@@ -545,7 +553,7 @@ jobs:
               mv "$f" "$dir/$new"; echo "$base -> $new"
             fi
           done
-          find openwrt/bin/targets -type f \( -name '*wr30u*sysupgrade*' -o -name '*wr30u*initramfs*' -o \( -name '*.manifest' ! -name 'Packages.manifest' ! -path '*/packages/*' \) \) -exec ls -lh {} \;
+          find openwrt/bin/targets -type f \( -iname '*wr30u*sysupgrade*' -o -iname '*wr30u*initramfs*' -o \( -iname '*.manifest' ! -iname 'Packages.manifest' ! -path '*/packages/*' \) \) -exec ls -lh {} \;
 
       # 只生成本套版本/更新/文件数据和 meta，publish job 合并为三段 Release
       - name: Prepare release section
@@ -620,7 +628,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-          NEW_RELEASE_TAG: ${{ inputs.new_release_tag }}
+          NEW_RELEASE_TAG: ${{ inputs.new_release_tag || (github.event_name == 'push' && format('testing-fanchmwrt-open-{0}', github.run_id) || '') }}
           EXPECTED_COUNT: ${{ (github.event_name == 'schedule' || inputs.target == 'all') && 8 || 1 }}
           REPLACE_EXISTING: ${{ inputs.replace_existing }}
         run: |

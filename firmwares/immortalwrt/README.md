@@ -4,7 +4,5 @@
 
 | 目录 | 产物名 | 上游 | 驱动/加速 | 布局 |
 | --- | --- | --- | --- | --- |
-| `25.12-closed/` | immortalwrt-25.12-closed | chasey-dev ImmortalWrt 25.12 滚动分支 | 闭源 mt_wifi，HNAT/WARP | stock |
-| `24.10-closed/` | immortalwrt-24.10-closed | padavanonly ImmortalWrt 2410 滚动分支 | 闭源 mt_wifi，HNAT/WARP | stock |
 
-构建时均拉取对应分支最新提交。workflow 选法见根 README 八套对照表。
+构建时均拉取对应分支最新提交。workflow 选法见根 README 四套对照表。

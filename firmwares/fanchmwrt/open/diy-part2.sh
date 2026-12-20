@@ -33,4 +33,38 @@ if grep -q 'fwx_internet_record/base_setting' "$DASH"; then
 else
   echo "fwx 在线APP 链接无需修正（上游可能已修复）: $DASH"
 fi
+# 当前真机状态复现（testing）：界面/统计 overlay 整文件覆盖
+# （仪表板锚点与列表、nlbwmon 统计控制器、终端排序、概览锚定与
+# DHCP 区块顺序、主机名联动、规则脚本、混源与保留清单）。
+# overlay 位于本目录 overlay/，路径与 rootfs 一一对应；个人配置
+# （账号/密码/订阅/MAC）不在其中，刷机后以配置备份恢复。
+OVL="$(dirname "$0")/overlay"
+[ -d "$OVL" ] || { echo "ERROR: 缺 overlay 目录 $OVL" >&2; exit 1; }
+mkdir -p files
+cp -a "$OVL"/. files/
+for f in usr/lib/lua/luci/controller/fwx_dashboard.lua \
+         usr/lib/lua/luci/view/fwx_dashboard/dashboard.htm \
+         usr/lib/lua/luci/view/user/user_status.htm \
+         www/luci-static/resources/view/status/include/30_network_ac.js \
+         www/luci-static/resources/view/status/include/40_dhcp.js \
+         www/luci-static/resources/view/status/include/65_dhcp.js \
+         www/luci-static/resources/view/nlbw/display.js \
+         root/update-rule-providers.sh etc/config/nlbwmon \
+         etc/config/softflowd etc/sysupgrade.conf etc/hostnames.json; do
+  [ -s "files/$f" ] || { echo "ERROR: overlay 缺 files/$f" >&2; exit 1; }
+done
+chmod 755 files/root/update-rule-providers.sh
+if grep -rq "url('#active-app-card')" files/usr/lib/lua/luci/view/fwx_dashboard/; then
+  echo "ERROR: overlay 仪表板仍含坏锚点 url('#active-app-card')" >&2; exit 1
+fi
+grep -q 'href="#active-app-card"' files/usr/lib/lua/luci/view/fwx_dashboard/dashboard.htm \
+  || { echo "ERROR: overlay 仪表板缺在线APP锚点" >&2; exit 1; }
+# JS 语法校验（构建机有 node 时）
+if command -v node >/dev/null; then
+  for js in files/www/luci-static/resources/view/status/include/30_network_ac.js \
+            files/www/luci-static/resources/view/status/include/65_dhcp.js; do
+    node --check "$js" || { echo "ERROR: $js 语法错误" >&2; exit 1; }
+  done
+fi
+echo "真机状态 overlay 已写入 files/"
 echo "fwx 断言通过"

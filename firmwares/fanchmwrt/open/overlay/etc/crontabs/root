@@ -1,0 +1,5 @@
+50 4 * * 0 /etc/init.d/nikki update_subscription subscription; /etc/init.d/nikki restart #wr30u-sub-update
+40 4 * * 0 /root/update-rule-providers.sh >> /var/log/nikki/rules-update.log 2>&1 && /etc/init.d/nikki restart
+20 4 * * 0 /etc/init.d/adblock-fast dl # adblock-fast weekly update
+*/5 * * * * /usr/sbin/exam-auth-watchdog.sh
+*/5 * * * * /etc/init.d/nikki clear_logs #nikki log scheduled clear

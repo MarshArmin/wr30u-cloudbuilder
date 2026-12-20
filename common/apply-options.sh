@@ -50,17 +50,15 @@ fi
 if is_on "$WITH_ACCEL"; then
   echo "可选 accel: on"
 else
-  # R1: HNAT/WARP 是 mt_wifi 包级硬依赖、nft-offload 是 firewall4 硬依赖，
-  # 关 accel 只关额外加速应用，本体保留（B基线实测 HNAT/WARP 开启正常）
-  apply_feature accel off \
+  apply_feature accel off kmod-mediatek_hnat kmod-warp \
     luci-app-turboacc-mtk luci-i18n-turboacc-mtk-zh-cn \
-    kmod-natflow luci-app-natflow luci-app-natflow-users
+    kmod-natflow luci-app-natflow luci-app-natflow-users kmod-nft-offload
 fi
 
 # 特色：fwx（fanchmwrt 官方原生）。关了不启用（diy-part1 跳过），符号写 =n
 if [ "$FW" = "fanchmwrt" ] && ! is_on "$WITH_FEATURE"; then
-  apply_feature feature off fwxd kmod-fwx kmod-shortcut-fe libfwx_common luci-theme-fanchmwrt
-  for s in $(grep -oE '^CONFIG_PACKAGE_(luci-app-fwx|luci-i18n-fwx)-[A-Za-z0-9_-]+' .config | sort -u); do
+  apply_feature feature off fwxd kmod-fwx kmod-shortcut-fe luci-theme-fanchmwrt
+  for s in $(grep -oE '^CONFIG_PACKAGE_luci-app-fwx-[A-Za-z0-9_-]+' .config | sort -u); do
     set_sym "$s" n
   done
 else

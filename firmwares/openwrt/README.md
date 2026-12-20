@@ -5,6 +5,5 @@
 | 目录 | 产物名 | 驱动/加速 |
 | --- | --- | --- |
 | `open/` | openwrt-open | 开源 mt76，flow offload |
-| `closed/` | openwrt-closed | 闭源 mt_wifi/HNAT/WARP，经 `common/closed-transplant.sh` 移植 |
 
-workflow 选法见根 README 八套对照表。
+workflow 选法见根 README 四套对照表。

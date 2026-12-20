@@ -39,8 +39,8 @@ for m in "${METAS[@]}"; do
   [ -f "$dir/$label-build-report.json" ] || { echo "ERROR: $label 缺 $label-build-report.json" >&2; exit 1; }
   NEW_REPORT[$label]="$dir/$label-build-report.json"
   while IFS= read -r f; do ASSETS+=("$f"); done < <(
-    find "$dir" -maxdepth 1 -type f \( -name '*wr30u*sysupgrade*' \
-      -o -name '*wr30u*initramfs*' -o -name '*.sha256sums' \
+    find "$dir" -maxdepth 1 -type f \( -iname '*wr30u*sysupgrade*' \
+      -o -iname '*wr30u*initramfs*' -o -iname '*.sha256sums' \
       -o -name '*-build-report.json' \) | sort)
 done
 echo "待发布 ${#METAS[@]} 套、${#ASSETS[@]} 个资产，验证全部通过"

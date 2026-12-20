@@ -10,7 +10,7 @@ ART="${1:-artifacts}"
 TRIGGER="${2:-手动}"
 BUILD_RESULT="${3:-success}"
 # 固件固定顺序（与 workflow 下拉/README 一致）；不在表里的排最后
-ORDER="immortalwrt-25.12-closed immortalwrt-24.10-closed fanchmwrt-closed fanchmwrt-open x-wrt-open x-wrt-closed openwrt-open openwrt-closed"
+ORDER="immortalwrt-25.12-closed fanchmwrt-open x-wrt-open openwrt-open"
 
 # 收集各套 meta.tsv，按 ORDER 排序
 METAS=$(find "$ART" -name meta.tsv | sort)

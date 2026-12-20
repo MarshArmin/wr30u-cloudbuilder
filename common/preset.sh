@@ -32,15 +32,42 @@ fi
 cat > files/etc/uci-defaults/98-wr30u-runtime <<'EOF'
 #!/bin/sh
 uci set network.wan.ipv6=0
+uci -q get network.wan6 >/dev/null || uci set network.wan6=interface
+uci set network.wan6.device='@wan'
+uci set network.wan6.proto='dhcpv6'
+uci set network.wan6.reqaddress='try'
+uci set network.wan6.reqprefix='auto'
+uci set network.wan6.norelease='1'
 uci commit network
 if uci -q get system.@system[0] >/dev/null; then
   uci set system.@system[0].zram_size_mb=128
   uci set system.@system[0].zram_comp_algo=lz4
   uci commit system
 fi
-for s in wsdd2 etherwake ddns ksmbd miniupnpd; do
+for s in wsdd2 etherwake ddns ksmbd miniupnpd fastnat ubihealthd bootcount gpio_switch led; do
   [ -x "/etc/init.d/$s" ] && "/etc/init.d/$s" disable 2>/dev/null
 done
+# 日志缓冲压至 128KB；硬件加速保持关闭（统计准确与内存余量优先，
+# PPE/WED 计数异常见 testing 说明），fastnat 不启用转发。
+uci set system.@system[0].log_size=128 2>/dev/null && uci commit system
+uci -q delete firewall.@defaults[0].flow_offloading
+uci -q delete firewall.@defaults[0].flow_offloading_hw
+uci commit firewall 2>/dev/null
+[ -f /etc/config/fastnat ] && { uci set fastnat.global.enabled=0; uci commit fastnat; }
+rm -f /etc/init.d/exam_authd.apk-new
+# 概览页旧网络区块与新锚定版并存会重复，首次启动删除旧版
+rm -f /www/luci-static/resources/view/status/include/30_network.js
+# adblock-fast：拼多多广告域名白名单（误杀修复）与启用
+if [ -f /etc/config/adblock-fast ]; then
+  uci set adblock-fast.config.enabled=1
+  for d in t-dsp.pinduoduo.com video-dsp.pddpic.com; do
+    uci -q get adblock-fast.config.allowed_domain | grep -qw "$d" || \
+      uci add_list adblock-fast.config.allowed_domain="$d"
+  done
+  uci commit adblock-fast
+fi
+[ -x /etc/init.d/nlbwmon ] && /etc/init.d/nlbwmon enable
+[ -x /etc/init.d/softflowd ] && /etc/init.d/softflowd enable
 exit 0
 EOF
 chmod +x files/etc/uci-defaults/98-wr30u-runtime

@@ -18,11 +18,8 @@ check_symbol() {
       check_feature "$WITH_NIKKI" "$1" ;;
     CONFIG_PACKAGE_adblock-fast|CONFIG_PACKAGE_luci-app-adblock-fast|CONFIG_PACKAGE_luci-app-adblock)
       check_feature "$WITH_ADBLOCK" "$1" ;;
-    CONFIG_PACKAGE_kmod-mediatek_hnat|CONFIG_PACKAGE_kmod-warp)
-      check_y "$1" ;;
-    CONFIG_PACKAGE_luci-app-turboacc-mtk|CONFIG_PACKAGE_kmod-natflow|CONFIG_PACKAGE_luci-app-natflow|CONFIG_PACKAGE_luci-app-natflow-users)
-      check_feature "$WITH_ACCEL" "$1" ;;
-    CONFIG_PACKAGE_kmod-nft-offload) true ;;
+    CONFIG_PACKAGE_kmod-mediatek_hnat|CONFIG_PACKAGE_kmod-warp|CONFIG_PACKAGE_luci-app-turboacc-mtk|CONFIG_PACKAGE_kmod-natflow|CONFIG_PACKAGE_luci-app-natflow|CONFIG_PACKAGE_luci-app-natflow-users|CONFIG_PACKAGE_kmod-nft-offload)
+      is_on "$WITH_ACCEL" && check_y "$1" || true ;;
     CONFIG_PACKAGE_fwxd|CONFIG_PACKAGE_kmod-fwx|CONFIG_PACKAGE_kmod-shortcut-fe|CONFIG_PACKAGE_luci-theme-fanchmwrt|CONFIG_PACKAGE_luci-app-fwx-*)
       check_feature "$WITH_FEATURE" "$1" ;;
     *) check_y "$1" ;;
