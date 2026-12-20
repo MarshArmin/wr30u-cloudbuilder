@@ -25,7 +25,7 @@ case "$LAYOUT" in
   *) LAYOUT_TOKEN="$LAYOUT" ;;
 esac
 
-fail() { echo "ERROR: $*" >&2; exit 1; }
+fail() { echo "ERROR: $*" >&2; echo "::error::$*"; exit 1; }
 
 mapfile -t SYSUPGRADES < <(find "$DIR" -type f -iname '*wr30u*sysupgrade*' | sort)
 mapfile -t INITRAMFS < <(find "$DIR" -type f -iname '*wr30u*initramfs*' | sort)
@@ -72,9 +72,9 @@ if tar tf "${SYSUPGRADES[0]}" >/dev/null 2>&1; then
     [ "$KSZ" -lt 33554432 ] || fail "kernel $KSZ 超 ubi_kernel 分区容量"
     [ "$RSZ" -lt 73400320 ] || fail "root $RSZ 超 ubi 分区可用空间（须留 rootfs_data）"
   fi
-  KHDR=$(tar -xOf "${SYSUPGRADES[0]}" --wildcards '*/kernel' 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n')
+  KHDR=$(tar -xOf "${SYSUPGRADES[0]}" --wildcards '*/kernel' 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n' || true)
   [ "$KHDR" = "d00dfeed" ] || fail "sysupgrade kernel 不是 FIT 镜像（magic=$KHDR）"
-  RHDR=$(tar -xOf "${SYSUPGRADES[0]}" --wildcards '*/root' 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n')
+  RHDR=$(tar -xOf "${SYSUPGRADES[0]}" --wildcards '*/root' 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n' || true)
   [ "$RHDR" = "68737173" ] || fail "sysupgrade root 不是 squashfs（magic=$RHDR）"
   echo "sysupgrade tar 断言通过: kernel=$KSZ root=$RSZ" >&2
 else

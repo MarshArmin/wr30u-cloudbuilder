@@ -518,7 +518,7 @@ jobs:
           echo "manifest 必查: $REQ"
           echo "manifest 应缺席: $ABSENT"
           for p in $REQ; do
-            grep -q "^$p - " "$MANIFEST" || { echo "ERROR: manifest 缺 $p" >&2; fail=1; }
+            grep -q "^$p - " "$MANIFEST" || { echo "ERROR: manifest 缺 $p" >&2; echo "::error::manifest 缺 $p"; fail=1; }
           done
           [ "$WITH_SLIM" = "true" ] && ABSENT="$ABSENT luci-app-openclash luci-app-passwall luci-app-passwall2 luci-app-mosdns luci-app-smartdns"
           for p in $ABSENT; do
