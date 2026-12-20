@@ -1,6 +1,6 @@
 # WR30U Cloudbuilder
 
-小米 WR30U 的固件与 U-Boot 云端构建仓库：四套固件、两套 U-Boot，全部由本仓库从上游源码自主构建，每月自动发布一次。
+小米 WR30U 的固件与 U-Boot 云端构建仓库：四套固件、两套 U-Boot，全部由本仓库从上游源码自主构建，每月自动发布一次。`main` 分支仅保留已真机验证可正常运行的版本；未经真机测试的构建在 `testing` 分支（见该分支 README），验证通过后才合入本分支。
 
 > English: Automated cloud builds of four firmware variants and two U-Boot variants for the Xiaomi WR30U router, rebuilt monthly from the latest upstream sources.
 
@@ -92,7 +92,7 @@ tar tzf wr30u-stock-backup.tar.gz
 ### 5. 写入固件
 
 1. 在救援页面选择与固件一致的布局档位（stock 选择 default 档，112m-nmbm 选择 112m 档）。
-2. 上传对应的 `sysupgrade.bin` 文件并确认写入。
+2. **stock 布局必须先刷 `initramfs-factory.ubi`**：旧版 U-Boot 救援页直接解析 `sysupgrade.bin` 并分写内核与系统分区的路径不可靠（切换布局或启动失败后旧 UBI 残留挂载，固件可能写错分区导致无法开机）。先在救援页面上传 `initramfs-factory.ubi` 并等待重启进入系统，再在系统管理页面或 SSH 中以 `sysupgrade` 刷入 `sysupgrade.bin`。带 PR #107 布局切换修复的新版 U-Boot 经真机验证前，同样按此顺序操作。
 3. 等待写入完成并自动重启，约 2–5 分钟；期间不得断电或拔网线。
 4. 电脑重新获取地址后登录管理页面（默认 `192.168.30.1`，X-Wrt 为 `192.168.15.1`，root 初始密码为空）。
 5. 立即设置 root 密码，再配置 WiFi、拨号与订阅。
@@ -106,15 +106,15 @@ tar tzf wr30u-stock-backup.tar.gz
 | --- | --- | --- |
 | `sysupgrade.bin` 正式刷入 | 是 | 保留新系统与配置 |
 | `initramfs-factory.ubi` 在 U-Boot 救援页面上传 | **是，写入闪存** | **仍是该 initramfs 系统**，只是配置不持久保存 |
-| `initramfs-kernel.bin` 在运行系统中用 `sysupgrade` 加载 | 否，仅内存运行 | 回到闪存中的原系统 |
+| `initramfs-kernel.bin` 在运行系统中用 `sysupgrade` 加载 | **是，写入闪存**（真机实测） | **仍是该 initramfs 系统** |
 
-**注意：** 救援页面上传 factory.ubi 不是临时体验，它会替换闪存中的系统。只想临时验证、重启还原的，必须在当前运行系统中用 sysupgrade 加载 kernel.bin。无论哪种，验证前先备好当前系统的完整备份与恢复方法。
+**注意：** 救援页面上传 factory.ubi 与 sysupgrade 加载 kernel.bin 都会写入闪存、替换当前系统，均不是临时体验。真正的临时启动只有 U-Boot 将内核加载到内存运行（须先只读确认真机环境变量），本仓库不提供该路径。无论哪种，验证前先备好当前系统的完整备份与恢复方法。
 
 **精简说明：** initramfs 不带 Nikki 与 adblock-fast，只能验证启动与硬件功能，不能验证代理与去广告效果；256 MB 内存下不适合长期使用。
 
 ### 恢复方法
 
-- **固件损坏：** 按住复位键上电进入救援页面，选择正确布局档位，重新上传 sysupgrade 固件；也可先用 initramfs 镜像进入系统备份数据，方法与注意事项见上文“initramfs 镜像（两种用法，务必分清）”。
+- **固件损坏：** 按住复位键上电进入救援页面，选择正确布局档位，先上传 `initramfs-factory.ubi` 进入系统，再刷入 `sysupgrade.bin`（见上文写入固件第 2 步）；initramfs 同样写入闪存，注意事项见上文“initramfs 镜像（两种用法，务必分清）”。
 - **恢复原厂系统：** 救援页面选择 stock 档位并上传原厂固件；或使用全分区备份逐分区写回系统分区后重启。
 - **恢复原厂 U-Boot：** 在当前系统 SSH 中将备份包内的 FIP 分区文件写回 FIP 分区，重启后恢复原厂启动程序，救援页面同时失效。
 - **Factory 分区：** 严禁写入其他机器的备份；仅在本机 Factory 分区确认损坏时，才可写回本机备份。
