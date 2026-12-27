@@ -6,3 +6,4 @@ retry4 2026-12-20-23:01:19
 build 2026-12-27-23:30 slim-audit 25.12.7
 retry 2026-12-27-23:40 dnsdist-fix
 retry 2026-12-27-23:45 dnsdist-cache-clear
+retry 2026-12-27-23:52 skip-qos-urlfilter

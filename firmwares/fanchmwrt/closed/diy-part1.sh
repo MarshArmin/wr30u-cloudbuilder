@@ -34,6 +34,10 @@ if is_on "$WITH_FEATURE"; then
   pkg_dir="$(dirname "$mk")"
   pkg_name="$(basename "$pkg_dir")"
   case "$pkg_name" in
+    # QoS/URL 过滤为上游新增可选功能，本固件不选（其依赖 qosd/urlfilterd/tc-full 不入固件）
+    luci-app-fwx-qos|luci-app-fwx-urlfilter)
+      echo "跳过可选 FanchmWrt 包: $pkg_name"
+      ;;
     *fwx*|*fanchm*)
       echo "发现 FanchmWrt 包: $pkg_name ($pkg_dir)"
       echo "CONFIG_PACKAGE_${pkg_name}=y" >> .config
