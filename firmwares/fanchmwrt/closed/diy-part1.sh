@@ -135,3 +135,5 @@ for mk in feeds/packages/net/dnsdist/Makefile package/feeds/packages/dnsdist/Mak
     echo "已剥 dnsdist 自依赖 PROVIDES: $mk"
   fi
 done
+# 剥 PROVIDES 后清包扫描缓存，否则 defconfig 用旧 .config-package.in 仍报递归
+rm -rf tmp/.packageinfo tmp/info tmp/.config-package.in 2>/dev/null || true
