@@ -495,7 +495,7 @@ jobs:
           FW="${{ steps.fw.outputs.fw }}"
           # 开关开了查在、关了查不在（见 common/lib.sh）
           case "$FW" in
-            fanchmwrt) REQ=""; [ "$WITH_FEATURE" = "true" ] && REQ="luci-theme-fanchmwrt fwxd kmod-fwx luci-app-fwx-dashboard" ;;
+            fanchmwrt) REQ="softflowd iperf3"; [ "$WITH_FEATURE" = "true" ] && REQ="$REQ luci-theme-fanchmwrt fwxd kmod-fwx luci-app-fwx-dashboard" ;;
             x-wrt) REQ="luci-theme-x-wrt kmod-natflow luci-app-natflow-users" ;;
             openwrt) REQ="luci-theme-bootstrap" ;;
             *) REQ="luci-theme-argon" ;;
@@ -523,6 +523,12 @@ jobs:
           [ "$WITH_SLIM" = "true" ] && ABSENT="$ABSENT luci-app-openclash luci-app-passwall luci-app-passwall2 luci-app-mosdns luci-app-smartdns"
           for p in $ABSENT; do
             grep -q "^$p - " "$MANIFEST" && echo "WARN: manifest 仍有 $p（依赖带入，开关已关）"
+          done
+          # 上游新增可选包硬断言：不许默认带入（2026-12-27 审计）
+          for p in qosd urlfilterd kmod-fwx-urlfilter tc-full; do
+            if grep -q "^$p - " "$MANIFEST"; then
+              echo "ERROR: manifest 不应有 $p" >&2; echo "::error::manifest 不应有 $p"; fail=1
+            fi
           done
           [ "$fail" -eq 0 ]
           find bin/targets \( -iname '*wr30u*sysupgrade*' -o -iname '*wr30u*initramfs*' \) -exec ls -lh {} \;
