@@ -57,14 +57,29 @@ uci commit firewall 2>/dev/null
 rm -f /etc/init.d/exam_authd.apk-new
 # 概览页旧网络区块与新锚定版并存会重复，首次启动删除旧版
 rm -f /www/luci-static/resources/view/status/include/30_network.js
-# adblock-fast：拼多多广告域名白名单（误杀修复）与启用
+# adblock-fast：功能域名白名单（误杀修复：拼多多提示、支付宝 SDK、
+# 抖音播放/接口域名被广告规则拦截会导致页面无网络）与启用。
+# 白名单存于 /etc/config/adblock-fast 的 allowed_domain，sysupgrade
+# 保留清单已含该文件，刷机不丢。
 if [ -f /etc/config/adblock-fast ]; then
   uci set adblock-fast.config.enabled=1
-  for d in t-dsp.pinduoduo.com video-dsp.pddpic.com; do
+  for d in t-dsp.pinduoduo.com video-dsp.pddpic.com \
+      baichuan-sdk.alicdn.com gma.alicdn.com ilce.alicdn.com \
+      nbsdk-baichuan.alicdn.com proxy-mob-cld.alicdn.com unidesk.alicdn.com \
+      search.ixigua.com search3-search.ixigua.com search5-search-hl.ixigua.com \
+      search5-search.ixigua.com api5-normal-quic-lf.ixigua.com \
+      gecko-hl.snssdk.com gecko-lq.snssdk.com open.snssdk.com \
+      abtest-ch.snssdk.com; do
     uci -q get adblock-fast.config.allowed_domain | grep -qw "$d" || \
       uci add_list adblock-fast.config.allowed_domain="$d"
   done
   uci commit adblock-fast
+fi
+# Nikki 热重载：配置变更时不重启核心进程。真机已启用但尚未实测
+# 热重载路径（待下次重启验证），如出现配置不生效先关此项排查。
+if [ -f /etc/config/nikki ]; then
+  uci set nikki.procd.fast_reload=1
+  uci commit nikki
 fi
 [ -x /etc/init.d/nlbwmon ] && /etc/init.d/nlbwmon enable
 [ -x /etc/init.d/softflowd ] && /etc/init.d/softflowd enable

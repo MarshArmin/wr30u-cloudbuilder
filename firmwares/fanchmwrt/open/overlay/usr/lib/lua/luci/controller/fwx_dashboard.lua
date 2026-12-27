@@ -133,8 +133,8 @@ local function realtime_traffic()
 	while #hist > 60 do table.remove(hist, 1) end
 	local out = io.open("/tmp/fwx_dashboard_traffic.state", "w")
 	if out then
-		out:write(string.format("last %d %d %d\n", now, rx, tx))
-		for _, h in ipairs(hist) do out:write(string.format("%d %d\n", h.up, h.down)) end
+		out:write(string.format("last %d %.0f %.0f\n", now, rx, tx))
+		for _, h in ipairs(hist) do out:write(string.format("%.0f %.0f\n", h.up, h.down)) end
 		out:close()
 	end
 	return {interface = "wan", traffic = hist}

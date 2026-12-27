@@ -14,9 +14,9 @@ fetch() { # $1 src $2 out
 convert() { # $1 list $2 behavior $3 out
   echo "payload:" > "$3.tmp"
   if [ "$2" = domain ]; then
-    awk -F, '/^DOMAIN-SUFFIX,/ {print "  - '+." $2 "'"} /^DOMAIN,/ {print "  - '" $2 "'"} /^DOMAIN-WILDCARD,/ {print "  - '" $2 "'"}' "$1" >> "$3.tmp"
+    tr -d '\r' < "$1" | sed -n "s/^DOMAIN-SUFFIX,\([^,]*\).*/  - '+.\1'/p; s/^DOMAIN-WILDCARD,\([^,]*\).*/  - '\1'/p; s/^DOMAIN,\([^,]*\).*/  - '\1'/p" >> "$3.tmp"
   else
-    awk -F, '/^IP-CIDR6?,/ {print "  - '" $2 "'"}' "$1" >> "$3.tmp"
+    tr -d '\r' < "$1" | sed -n "s/^IP-CIDR6,\([^,]*\).*/  - '\1'/p; s/^IP-CIDR,\([^,]*\).*/  - '\1'/p" >> "$3.tmp"
   fi
   n=$(grep -c "^  -" "$3.tmp")
   if [ "$n" -gt 0 ]; then mv "$3.tmp" "$3"; echo "ok $3 $n"; else rm -f "$3.tmp"; echo "empty $3"; return 1; fi

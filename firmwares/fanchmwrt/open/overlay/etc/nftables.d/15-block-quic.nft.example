@@ -1,0 +1,8 @@
+# QUIC fast-fail template: nodes without UDP support silently drop UDP/443,
+# clients (e.g. Android WebView reCAPTCHA) then hang instead of falling back
+# to TCP. Replace the example addresses with the proxied devices, rename to
+# 15-block-quic.nft and run: fw4 reload
+chain block_quic_prerouting {
+ type filter hook prerouting priority mangle - 5; policy accept;
+ iifname "br-lan" ip saddr { 192.168.1.10, 192.168.1.11 } udp dport 443 counter reject with icmp port-unreachable comment "fast-fail QUIC whitelist, force TCP fallback"
+}

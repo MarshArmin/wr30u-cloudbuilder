@@ -10,7 +10,8 @@ bash "$(dirname "$0")/../../../common/assert.sh" \
   CONFIG_PACKAGE_adblock-fast CONFIG_PACKAGE_luci-app-adblock-fast \
   CONFIG_PACKAGE_luci-app-fwx-dashboard CONFIG_PACKAGE_luci-app-fwx-appfilter \
   CONFIG_PACKAGE_fwxd CONFIG_PACKAGE_kmod-fwx CONFIG_PACKAGE_kmod-shortcut-fe \
-  CONFIG_PACKAGE_kmod-zram CONFIG_PACKAGE_zram-swap
+  CONFIG_PACKAGE_kmod-zram CONFIG_PACKAGE_zram-swap \
+  CONFIG_PACKAGE_softflowd CONFIG_PACKAGE_iperf3
 . "$(dirname "$0")/../../../common/lib.sh"
 if is_on "$WITH_FEATURE"; then
   grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|fanchm)[A-Za-z0-9_-]*=y' .config || \
@@ -50,7 +51,9 @@ for f in usr/lib/lua/luci/controller/fwx_dashboard.lua \
          www/luci-static/resources/view/status/include/65_dhcp.js \
          www/luci-static/resources/view/nlbw/display.js \
          root/update-rule-providers.sh etc/config/nlbwmon \
-         etc/config/softflowd etc/sysupgrade.conf etc/hostnames.json; do
+         etc/config/softflowd etc/sysupgrade.conf etc/hostnames.json \
+         etc/sysctl.d/99-nlbwmon.conf etc/nikki/mixin.yaml \
+         etc/nftables.d/15-block-quic.nft.example; do
   [ -s "files/$f" ] || { echo "ERROR: overlay 缺 files/$f" >&2; exit 1; }
 done
 chmod 755 files/root/update-rule-providers.sh
