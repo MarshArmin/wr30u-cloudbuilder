@@ -79,3 +79,13 @@ fi
 # 清包扫描缓存，强制 defconfig 重新扫描 package/
 rm -rf tmp/.packageinfo tmp/info 2>/dev/null || true
 echo "diy-part1 断言全部通过"
+
+# 上游 packages feed dnsdist 的 Default 模板带 PROVIDES:=dnsdist，
+# 对 dnsdist 本体构成自依赖，kconfig 报 recursive dependency 致 defconfig 失败；
+# 本固件不用 dnsdist，剥掉该行（上游修复后自动跳过）。
+for mk in feeds/packages/net/dnsdist/Makefile package/feeds/packages/dnsdist/Makefile; do
+  if [ -f "$mk" ] && grep -q '^  PROVIDES:=dnsdist$' "$mk"; then
+    sed -i '/^  PROVIDES:=dnsdist$/d' "$mk"
+    echo "已剥 dnsdist 自依赖 PROVIDES: $mk"
+  fi
+done
