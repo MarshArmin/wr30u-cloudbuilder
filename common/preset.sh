@@ -50,9 +50,6 @@ done
 # 日志缓冲压至 128KB；硬件加速保持关闭（统计准确与内存余量优先，
 # PPE/WED 计数异常见 testing 说明），fastnat 不启用转发。
 uci set system.@system[0].log_size=128 2>/dev/null && uci commit system
-uci -q delete firewall.@defaults[0].flow_offloading
-uci -q delete firewall.@defaults[0].flow_offloading_hw
-uci commit firewall 2>/dev/null
 [ -f /etc/config/fastnat ] && { uci set fastnat.global.enabled=0; uci commit fastnat; }
 rm -f /etc/init.d/exam_authd.apk-new
 # 概览页旧网络区块与新锚定版并存会重复，首次启动删除旧版
@@ -86,6 +83,9 @@ fi
 exit 0
 EOF
 chmod +x files/etc/uci-defaults/98-wr30u-runtime
+if [ "$THEME_NAME" = "fanchmwrt" ]; then
+  sed -i '/^exit 0$/i uci -q delete firewall.@defaults[0].flow_offloading\nuci -q delete firewall.@defaults[0].flow_offloading_hw\nuci commit firewall 2>/dev/null' files/etc/uci-defaults/98-wr30u-runtime
+fi
 # Nikki 版本查询缓存：LuCI Nikki 页每次打开都调
 # luci.nikki version()，原实现 exec `mihomo -v`（UPX 核心解压约占 41MB）
 # 在 256MB 内存下触发 OOM 杀掉正在运行的 mihomo。首次启动时把版本写入
