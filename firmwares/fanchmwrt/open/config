@@ -433,3 +433,4 @@ CONFIG_PACKAGE_kmod-fwx-urlfilter=n
 CONFIG_PACKAGE_tc-full=n
 CONFIG_PACKAGE_luci-app-fwx-qos=n
 CONFIG_PACKAGE_luci-app-fwx-urlfilter=n
+CONFIG_PACKAGE_libarchive=y
