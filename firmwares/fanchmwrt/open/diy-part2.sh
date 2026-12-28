@@ -34,6 +34,21 @@ if grep -q 'fwx_internet_record/base_setting' "$DASH"; then
 else
   echo "fwx 在线APP 链接无需修正（上游可能已修复）: $DASH"
 fi
+# fwx 应用中心版本回退：云端尚未为 25.12.7 上架资源，
+# 按 25.12.6 查询应用列表与下载路径，否则页面报无可用应用。
+# 上游云端补齐 25.12.7 资源后删除本段；找不到文件或锚点则报错停编。
+APPC=$(find -L package -path '*controller/fwx_app_center.lua' -print -quit)
+[ -n "$APPC" ] || { echo "ERROR: 未找到 fwx 应用中心文件" >&2; exit 1; }
+if grep -q 'version == "25.12.7"' "$APPC"; then
+  echo "fwx 应用中心版本回退已存在: $APPC"
+elif grep -q 'return arch, version' "$APPC"; then
+  sed -i 's|^\treturn arch, version$|\tif version == "25.12.7" then version = "25.12.6" end -- cloud lacks 25.12.7 resources yet\n\treturn arch, version|' "$APPC"
+  grep -q 'if version == "25.12.7" then version = "25.12.6" end' "$APPC" || \
+    { echo "ERROR: 应用中心版本回退未生效" >&2; exit 1; }
+  echo "fwx 应用中心版本回退已注入: $APPC"
+else
+  echo "ERROR: 应用中心缺 return arch, version 锚点" >&2; exit 1
+fi
 # 当前真机状态复现（testing）：界面/统计 overlay 整文件覆盖
 # （仪表板锚点与列表、nlbwmon 统计控制器、终端排序、概览锚定与
 # DHCP 区块顺序、主机名联动、规则脚本、混源与保留清单）。
