@@ -55,7 +55,7 @@ on:
       with_nlbwmon:
         description: 流量统计 nlbwmon
         type: boolean
-        default: false
+        default: true
       with_arpbind:
         description: IP/MAC 绑定 arpbind
         type: boolean
@@ -84,18 +84,18 @@ on:
         default: ""
 
 env:
-  WITH_SLIM: ${{ inputs.with_slim != false }}
-  WITH_NIKKI: ${{ inputs.with_nikki != false }}
-  WITH_PRESET: ${{ inputs.with_preset != false }}
-  WITH_CHINESE: ${{ inputs.with_chinese != false }}
-  WITH_ACCEL: ${{ inputs.with_accel != false }}
-  WITH_FEATURE: ${{ inputs.with_feature != false }}
-  WITH_CCACHE: ${{ inputs.with_ccache != false }}
-  WITH_ADBLOCK: ${{ inputs.with_adblock != false }}
-  WITH_NLBWMON: ${{ inputs.with_nlbwmon == true }}
+  WITH_SLIM: ${{ github.event_name != 'workflow_dispatch' || inputs.with_slim != false }}
+  WITH_NIKKI: ${{ github.event_name != 'workflow_dispatch' || inputs.with_nikki != false }}
+  WITH_PRESET: ${{ github.event_name != 'workflow_dispatch' || inputs.with_preset != false }}
+  WITH_CHINESE: ${{ github.event_name != 'workflow_dispatch' || inputs.with_chinese != false }}
+  WITH_ACCEL: ${{ github.event_name != 'workflow_dispatch' || inputs.with_accel != false }}
+  WITH_FEATURE: ${{ github.event_name != 'workflow_dispatch' || inputs.with_feature != false }}
+  WITH_CCACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.with_ccache != false }}
+  WITH_ADBLOCK: ${{ github.event_name != 'workflow_dispatch' || inputs.with_adblock != false }}
+  WITH_NLBWMON: ${{ github.event_name != 'workflow_dispatch' || inputs.with_nlbwmon != false }}
   WITH_ARPBIND: ${{ inputs.with_arpbind == true }}
   WITH_WOL: ${{ inputs.with_wol == true }}
-  WITH_ZRAM: ${{ inputs.with_zram != false }}
+  WITH_ZRAM: ${{ github.event_name != 'workflow_dispatch' || inputs.with_zram != false }}
 
 permissions:
   contents: write
@@ -245,7 +245,7 @@ jobs:
       # 四套总量控制在仓库缓存配额内。dl 为带版本源码包、逐包校验哈希，
       # 共享安全，但与 ccache 分开 key 以免一损俱损。
       - name: Restore ccache (per-target)
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: ccache
         uses: actions/cache/restore@v4
         with:
@@ -255,7 +255,7 @@ jobs:
             wr30u-ccache-v4-${{ matrix.target }}-${{ steps.fw.outputs.cache_period }}-
             wr30u-ccache-v4-${{ matrix.target }}-
       - name: Restore download cache (shared)
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: dlcache
         uses: actions/cache/restore@v4
         with:
@@ -302,7 +302,7 @@ jobs:
       # + 工具链相关 .config 项全同才共用同一份（如同源闭源/开源两版、以及
       # 工具链输入恰好一致的不同上游）；任一不同哈希即不同，自动分开不串用。
       - name: Generate toolchain cache key
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: tc-key
         working-directory: openwrt
         run: |
@@ -318,7 +318,7 @@ jobs:
           echo "toolchain cache key: $CACHE_KEY"
 
       - name: Restore toolchain from actions/cache
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: tc-cache-restore
         uses: actions/cache/restore@v4
         with:
@@ -328,7 +328,7 @@ jobs:
           key: ${{ steps.tc-key.outputs.cache-key }}
 
       - name: Restore toolchain from Release backup
-        if: inputs.with_ccache != false && steps.tc-cache-restore.outputs.cache-hit != 'true'
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false && steps.tc-cache-restore.outputs.cache-hit != 'true'
         id: tc-release-restore
         continue-on-error: true
         env:
@@ -350,7 +350,7 @@ jobs:
           echo "Release 工具链备份恢复成功"
 
       - name: Handle toolchain
-        if: inputs.with_ccache != false
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false
         id: toolchain
         working-directory: openwrt
         run: |
@@ -377,7 +377,7 @@ jobs:
 
       - name: Save toolchain to actions/cache
         continue-on-error: true
-        if: inputs.with_ccache != false && steps.toolchain.outputs.need_save_cache == 'true'
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false && steps.toolchain.outputs.need_save_cache == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -387,7 +387,7 @@ jobs:
 
       - name: Save toolchain to Release backup
         continue-on-error: true
-        if: inputs.with_ccache != false && steps.toolchain.outputs.need_save_release == 'true'
+        if: github.event_name != 'workflow_dispatch' || inputs.with_ccache != false && steps.toolchain.outputs.need_save_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -487,7 +487,7 @@ jobs:
           FW="${{ steps.fw.outputs.fw }}"
           # 开关开了查在、关了查不在（见 common/lib.sh）
           case "$FW" in
-            fanchmwrt) REQ=""; [ "$WITH_FEATURE" = "true" ] && REQ="luci-theme-fanchmwrt fwxd kmod-fwx luci-app-fwx-dashboard" ;;
+            fanchmwrt) REQ="softflowd iperf3"; [ "$WITH_FEATURE" = "true" ] && REQ="$REQ luci-theme-fanchmwrt fwxd kmod-fwx luci-app-fwx-dashboard" ;;
             x-wrt) REQ="luci-theme-x-wrt kmod-natflow luci-app-natflow-users" ;;
             openwrt) REQ="luci-theme-bootstrap" ;;
             *) REQ="luci-theme-argon" ;;
@@ -515,6 +515,11 @@ jobs:
           [ "$WITH_SLIM" = "true" ] && ABSENT="$ABSENT luci-app-openclash luci-app-passwall luci-app-passwall2 luci-app-mosdns luci-app-smartdns"
           for p in $ABSENT; do
             grep -q "^$p - " "$MANIFEST" && echo "WARN: manifest 仍有 $p（依赖带入，开关已关）"
+          done
+          for p in qosd urlfilterd kmod-fwx-urlfilter tc-full; do
+            if grep -q "^$p - " "$MANIFEST"; then
+              echo "ERROR: manifest 不应有 $p" >&2; echo "::error::manifest 不应有 $p"; fail=1
+            fi
           done
           [ "$fail" -eq 0 ]
           find bin/targets \( -iname '*wr30u*sysupgrade*' -o -iname '*wr30u*initramfs*' \) -exec ls -lh {} \;
@@ -572,14 +577,14 @@ jobs:
       # 精确命中时不重复保存。
       - name: Save ccache (per-target, success only)
         continue-on-error: true
-        if: success() && inputs.with_ccache != false && steps.ccache.outputs.cache-hit != 'true'
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.with_ccache != false) && steps.ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt/.ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Save download cache (shared, success only)
         continue-on-error: true
-        if: success() && inputs.with_ccache != false && steps.dlcache.outputs.cache-hit != 'true'
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.with_ccache != false) && steps.dlcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt/dl
@@ -621,7 +626,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           NEW_RELEASE_TAG: ${{ inputs.new_release_tag }}
-          EXPECTED_COUNT: ${{ (github.event_name == 'schedule' || inputs.target == 'all') && 8 || 1 }}
+          EXPECTED_COUNT: ${{ (github.event_name == 'schedule' || inputs.target == 'all') && 4 || 1 }}
           REPLACE_EXISTING: ${{ inputs.replace_existing }}
         run: |
           bash common/publish-release.sh artifacts \

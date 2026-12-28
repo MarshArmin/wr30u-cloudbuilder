@@ -26,6 +26,10 @@ if is_on "$WITH_FEATURE"; then
   pkg_dir="$(dirname "$mk")"
   pkg_name="$(basename "$pkg_dir")"
   case "$pkg_name" in
+    # QoS/URL 过滤为上游新增可选功能，本固件不选（其依赖 qosd/urlfilterd/tc-full 不入固件）
+    luci-app-fwx-qos|luci-app-fwx-urlfilter)
+      echo "跳过可选 FanchmWrt 包: $pkg_name"
+      ;;
     *fwx*|*fanchm*)
       echo "发现 FanchmWrt 包: $pkg_name ($pkg_dir)"
       echo "CONFIG_PACKAGE_${pkg_name}=y" >> .config
@@ -79,3 +83,15 @@ fi
 # 清包扫描缓存，强制 defconfig 重新扫描 package/
 rm -rf tmp/.packageinfo tmp/info 2>/dev/null || true
 echo "diy-part1 断言全部通过"
+
+# 上游 packages feed dnsdist 的 Default 模板带 PROVIDES:=dnsdist，
+# 对 dnsdist 本体构成自依赖，kconfig 报 recursive dependency 致 defconfig 失败；
+# 本固件不用 dnsdist，剥掉该行（上游修复后自动跳过）。
+for mk in feeds/packages/net/dnsdist/Makefile package/feeds/packages/dnsdist/Makefile; do
+  if [ -f "$mk" ] && grep -q '^  PROVIDES:=dnsdist$' "$mk"; then
+    sed -i '/^  PROVIDES:=dnsdist$/d' "$mk"
+    echo "已剥 dnsdist 自依赖 PROVIDES: $mk"
+  fi
+done
+# 剥 PROVIDES 后清包扫描缓存，否则 defconfig 用旧 .config-package.in 仍报递归
+rm -rf tmp/.packageinfo tmp/info tmp/.config-package.in 2>/dev/null || true

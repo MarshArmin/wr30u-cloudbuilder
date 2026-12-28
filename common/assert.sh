@@ -41,7 +41,9 @@ check_feature "$WITH_NIKKI" CONFIG_PACKAGE_yq
 if is_on "$WITH_SLIM"; then
   for s in CONFIG_PACKAGE_luci-app-openclash CONFIG_PACKAGE_luci-app-passwall \
            CONFIG_PACKAGE_luci-app-passwall2 CONFIG_PACKAGE_luci-app-mosdns \
-           CONFIG_PACKAGE_luci-app-smartdns; do check_off "$s"; done
+           CONFIG_PACKAGE_luci-app-smartdns CONFIG_PACKAGE_qosd \
+           CONFIG_PACKAGE_urlfilterd CONFIG_PACKAGE_kmod-fwx-urlfilter \
+           CONFIG_PACKAGE_tc-full; do check_off "$s"; done
 fi
 [ "$fail" -eq 0 ] || exit 1
 echo "assert.sh 全部通过"

@@ -1,0 +1,29 @@
+
+config softflowd
+	option enabled '1'
+	option interface 'br-lan'
+	option max_flows '4096'
+	option pid_file '/var/run/softflowd.pid'
+	option control_socket '/var/run/softflowd.ctl'
+	option export_version '5'
+	option tracking_level 'full'
+	option track_ipv6 '1'
+	option bidirectional '0'
+	option sampling_rate '1'
+	option host_port '192.168.1.5:2055'
+	option timeout 'expint=30 -t maxlife=120 -t udp=60 -t tcp=120'
+
+config softflowd
+	option enabled '1'
+	option interface 'pppoe-wan'
+	option max_flows '4096'
+	option pid_file '/var/run/softflowd-wan.pid'
+	option control_socket '/var/run/softflowd-wan.ctl'
+	option export_version '5'
+	option tracking_level 'full'
+	option track_ipv6 '1'
+	option bidirectional '0'
+	option sampling_rate '1'
+	option host_port '192.168.1.5:2056'
+	option timeout 'expint=30 -t maxlife=120 -t udp=60 -t tcp=120'
+
