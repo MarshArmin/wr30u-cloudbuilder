@@ -43,6 +43,19 @@ else
   fi
 fi
 
+# TLS 后端回 B（openssl）：ustream-ssl 上游默认变体是 mbedtls，
+# 只在 config 写 libustream-openssl=y 会被默认变体冲突压掉、
+# libustream-mbedtls 仍被选上（run #121 diy-part2 断言实测）。
+# 把 DEFAULT_VARIANT 从 mbedtls 移到 openssl 变体。
+USTREAM_MK=package/libs/ustream-ssl/Makefile
+if [ -f "$USTREAM_MK" ]; then
+  sed -i '/^[[:space:]]*DEFAULT_VARIANT:=1$/d' "$USTREAM_MK"
+  sed -i 's/^\([[:space:]]*VARIANT:=openssl\)$/\1\n  DEFAULT_VARIANT:=1/' "$USTREAM_MK"
+  grep -A5 '^define Package/libustream-openssl' "$USTREAM_MK" | grep -q 'DEFAULT_VARIANT:=1' || \
+    { echo "ERROR: ustream-ssl 默认变体未切到 openssl" >&2; exit 1; }
+  echo "ustream-ssl 默认变体已切 openssl"
+fi
+
 # root 初始密码清空（与 B 基线及根 README 口径一致）：Fanch 上游
 # base-files shadow 预置 root 密码哈希，最小版 v1 实测非空。
 SHADOW=package/base-files/files/etc/shadow
