@@ -7,3 +7,4 @@ build 2027-01-02 minimal-v2 target-mk-strip
 build 2027-01-02 minimal-v2 libustream-openssl
 build 2027-01-02 minimal-v2 ustream-default-openssl
 build 2027-01-02 minimal-v2 drop-ustream-mbedtls-variant
+build 2027-01-02 minimal-v2 revert-libustream

@@ -61,7 +61,7 @@ kmod-nf-nathelper-sane kmod-nf-nathelper-sip
 kmod-nf-nathelper-snmp kmod-nf-nathelper-tftp kmod-scsi-core
 kmod-usb-common kmod-usb-core kmod-usb-storage kmod-wireguard
 luci-app-uhttpd luci-i18n-uhttpd-zh-cn px5g-standalone
-apk-mbedtls libustream-mbedtls20201210 libmbedtls21
+apk-mbedtls
 fwxd kmod-fwx kmod-shortcut-fe luci-app-fwx-dashboard
 luci-app-nikki nikki mihomo-meta adblock-fast
 luci-app-adblock-fast nlbwmon luci-app-nlbwmon
@@ -76,9 +76,9 @@ done
 [ -z "$left" ] && ok "4 膨胀/fwx/nikki/adblock/nlbwmon 包均不在 rootfs" \
   || bad "4 以下包仍在 rootfs:$left"
 # .config 侧再查 TLS 后端（rootfs/manifest 时机差异的兜底）
-if grep -qE '^CONFIG_PACKAGE_(libustream-mbedtls|apk-mbedtls)=[ym]' .config; then
-  bad "4 .config TLS 后端仍是 mbedtls"
-else ok "4 .config TLS 后端为 openssl（无 mbedtls）"; fi
+if grep -qE '^CONFIG_PACKAGE_apk-mbedtls=[ym]' .config; then
+  bad "4 .config apk 后端仍是 mbedtls"
+else ok "4 .config apk 后端为 openssl"; fi
 for p in kmod-mt_wifi kmod-conninfra kmod-mediatek_hnat kmod-warp \
          switch datconf wifi-dats softflowd iperf3; do
   if [ -n "$MAN" ] && grep -q "^$p - " "$MAN"; then

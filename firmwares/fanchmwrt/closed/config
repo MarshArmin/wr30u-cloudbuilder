@@ -547,9 +547,7 @@ CONFIG_PACKAGE_luci-app-uhttpd=n
 CONFIG_PACKAGE_luci-i18n-uhttpd-zh-cn=n
 CONFIG_PACKAGE_px5g-standalone=n
 # TLS 后端回 B 基线口径（openssl）：Fanch 默认 mbedtls 会多带
-# apk-mbedtls/libustream-mbedtls/libmbedtls 三包，与已有
-# libopenssl3/wpad-openssl 重复。
+# apk 后端回 openssl（libustream 保持上游 mbedtls 原后端，
+# 三次切换尝试均失败已回退，见 testing 提交记录）。
 CONFIG_PACKAGE_apk-openssl=y
-CONFIG_PACKAGE_libustream-openssl=y
 CONFIG_PACKAGE_apk-mbedtls=n
-CONFIG_PACKAGE_libustream-mbedtls=n
