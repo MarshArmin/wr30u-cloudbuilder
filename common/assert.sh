@@ -23,8 +23,11 @@ check_symbol() {
       check_feature "$WITH_ADBLOCK" "$1" ;;
     CONFIG_PACKAGE_kmod-mediatek_hnat|CONFIG_PACKAGE_kmod-warp|CONFIG_PACKAGE_luci-app-turboacc-mtk|CONFIG_PACKAGE_kmod-natflow|CONFIG_PACKAGE_luci-app-natflow|CONFIG_PACKAGE_luci-app-natflow-users|CONFIG_PACKAGE_kmod-nft-offload)
       is_on "$WITH_ACCEL" && check_y "$1" || true ;;
-    CONFIG_PACKAGE_fwxd|CONFIG_PACKAGE_kmod-fwx|CONFIG_PACKAGE_kmod-shortcut-fe|CONFIG_PACKAGE_luci-theme-fanchmwrt|CONFIG_PACKAGE_luci-app-fwx-*)
+    CONFIG_PACKAGE_fwxd|CONFIG_PACKAGE_kmod-fwx|CONFIG_PACKAGE_kmod-shortcut-fe|CONFIG_PACKAGE_luci-app-fwx-*)
       if is_on "$WITH_FEATURE"; then check_y "$1"; else check_off_m "$1"; fi ;;
+    CONFIG_PACKAGE_luci-theme-fanchmwrt)
+      # 主题 =m 不进 rootfs（最小版用 bootstrap），只查 =y
+      check_feature "$WITH_FEATURE" "$1" ;;
     *) check_y "$1" ;;
   esac
 }

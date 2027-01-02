@@ -2,3 +2,4 @@ testing build trigger: fanchmwrt-closed minimal (accel/feature/nikki/adblock/nlb
 build 2027-01-02 userspace-transplant-complete
 retry 2027-01-02 release-tag-fix
 build 2027-01-02 minimal-v2 nine-fixes
+build 2027-01-02 minimal-v2 i18n-m-exempt

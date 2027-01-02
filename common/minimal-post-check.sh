@@ -37,10 +37,10 @@ for p in 950-fwx-nf-conn-struct-user-hook.patch \
   [ ! -e "target/linux/generic/hack-6.12/$p" ] \
     && ok "2 fwx hook 补丁未放回: $p" || bad "2 fwx hook 补丁仍在: $p"
 done
-if grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config; then
-  bad "2 .config fwx/shortcut-fe 仍 =[ym]: $(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config | tr '\n' ' ')"
+if grep -qE '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' .config; then
+  bad "2 .config fwx/shortcut-fe 仍 =[ym]: $(grep -E '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' .config | tr '\n' ' ')"
 else ok "2 .config fwx/shortcut-fe 无 =[ym]"; fi
-if [ -f "$ROOT/etc/build.config" ] && grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' "$ROOT/etc/build.config"; then
+if [ -f "$ROOT/etc/build.config" ] && grep -qE '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' "$ROOT/etc/build.config"; then
   bad "2 build.config fwx/shortcut-fe 仍 =[ym]"
 else ok "2 build.config fwx/shortcut-fe 无 =[ym]"; fi
 

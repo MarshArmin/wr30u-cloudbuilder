@@ -33,8 +33,11 @@ if ! is_on "$WITH_FEATURE"; then
   # 回选为 =m（最小版 v1 build.config 实测全 =m，只查 =y 放行）。
   # defconfig 后符号已可见，此时逐个改回 =n 并重跑 defconfig，
   # 最多三轮；仍有 =[ym] 直接失败，不带 fwx 进编译。
+  # luci-i18n-fwx-* 不在列：其符号由 luci.mk 按语言生成、依赖
+  # app 包，app 关后符号不可见、defconfig 恒写 =m 且不编不装
+  # （run 53292224908 实测核心/app 已清、仅 i18n 残留 =m）。
   for round in 1 2 3; do
-    LEFT=$(grep -oE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config | cut -d= -f1 || true)
+    LEFT=$(grep -oE '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' .config | cut -d= -f1 || true)
     [ -n "$LEFT" ] || break
     echo "feature off 第 $round 轮清理 fwx/shortcut-fe 回选: $(echo "$LEFT" | tr '\n' ' ')"
     for s in $LEFT; do
@@ -43,9 +46,9 @@ if ! is_on "$WITH_FEATURE"; then
     done
     make defconfig
   done
-  if grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config; then
+  if grep -qE '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' .config; then
     echo "ERROR: feature off 但 fwx/shortcut-fe 仍被选中（=m 亦失败）:" >&2
-    grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config >&2
+    grep -E '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' .config >&2
     exit 1
   fi
   echo "feature off: fwx/shortcut-fe 已确认全部 =n（非 =m）"
@@ -78,9 +81,9 @@ fi
 # 上游修复后此修正自动跳过；找不到仪表板文件则报错停编，不静默放行。
 if ! is_on "$WITH_FEATURE"; then
   # R1 feature 关：fwx/shortcut-fe 任何一件 =[ym] 都算没关掉，直接失败
-  if grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config; then
+  if grep -qE '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' .config; then
     echo "ERROR: feature off 但 fwx/shortcut-fe 仍被选中（=m 亦失败）:" >&2
-    grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config >&2
+    grep -E '^CONFIG_PACKAGE_(fwxd|kmod-fwx[A-Za-z0-9_-]*|kmod-shortcut-fe|libfwx_common|luci-app-fwx-[A-Za-z0-9_-]*)=[ym]' .config >&2
     exit 1
   fi
   echo "feature off: fwx/shortcut-fe 已确认未选中，跳过仪表板修正"
