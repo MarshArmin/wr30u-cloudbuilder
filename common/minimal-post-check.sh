@@ -75,6 +75,10 @@ for p in $ABSENT; do
 done
 [ -z "$left" ] && ok "4 膨胀/fwx/nikki/adblock/nlbwmon 包均不在 rootfs" \
   || bad "4 以下包仍在 rootfs:$left"
+# .config 侧再查 TLS 后端（rootfs/manifest 时机差异的兜底）
+if grep -qE '^CONFIG_PACKAGE_(libustream-mbedtls|apk-mbedtls)=[ym]' .config; then
+  bad "4 .config TLS 后端仍是 mbedtls"
+else ok "4 .config TLS 后端为 openssl（无 mbedtls）"; fi
 for p in kmod-mt_wifi kmod-conninfra kmod-mediatek_hnat kmod-warp \
          switch datconf wifi-dats softflowd iperf3; do
   if [ -n "$MAN" ] && grep -q "^$p - " "$MAN"; then

@@ -550,6 +550,6 @@ CONFIG_PACKAGE_px5g-standalone=n
 # apk-mbedtls/libustream-mbedtls/libmbedtls 三包，与已有
 # libopenssl3/wpad-openssl 重复。
 CONFIG_PACKAGE_apk-openssl=y
-CONFIG_PACKAGE_libustream-openssl20201210=y
+CONFIG_PACKAGE_libustream-openssl=y
 CONFIG_PACKAGE_apk-mbedtls=n
-CONFIG_PACKAGE_libustream-mbedtls20201210=n
+CONFIG_PACKAGE_libustream-mbedtls=n

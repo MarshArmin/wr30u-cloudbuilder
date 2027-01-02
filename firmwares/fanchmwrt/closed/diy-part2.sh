@@ -58,6 +58,16 @@ if ! is_on "$WITH_FEATURE"; then
       { echo "ERROR: feature off 但 fwx hook 补丁仍在: $p" >&2; exit 1; }
   done
 fi
+# TLS 后端回 B（openssl）：libustream 配置符号不带版本后缀，
+# 写成 libustream-mbedtls20201210 会被 defconfig 静默丢弃、
+# uclient-fetch 仍拉 mbedtls 版（最小版 v2 首轮实测）。
+if grep -qE '^CONFIG_PACKAGE_(libustream-mbedtls|apk-mbedtls)=[ym]' .config; then
+  echo "ERROR: TLS 后端仍是 mbedtls:" >&2
+  grep -E '^CONFIG_PACKAGE_(libustream-mbedtls|apk-mbedtls)=' .config >&2
+  exit 1
+fi
+grep -q '^CONFIG_PACKAGE_libustream-openssl=y' .config || \
+  { echo "ERROR: libustream-openssl 未选中" >&2; exit 1; }
 bash "$(dirname "$0")/../../../common/assert.sh" \
   CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_mi-router-wr30u-stock \
   CONFIG_PACKAGE_kmod-mt_wifi CONFIG_PACKAGE_kmod-mediatek_hnat CONFIG_PACKAGE_kmod-warp CONFIG_PACKAGE_luci-app-turboacc-mtk \

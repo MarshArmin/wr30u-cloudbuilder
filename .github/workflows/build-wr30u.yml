@@ -568,7 +568,9 @@ jobs:
       - name: Minimal post check (fanchmwrt-closed minimal only)
         if: github.event_name == 'push' && needs.guard.outputs.push_minimal == 'true'
         working-directory: openwrt
-        run: bash .cloudbuilder/common/minimal-post-check.sh 2>&1 | tee -a build.log
+        run: |
+          echo "::notice::minimal-post-check running"
+          bash .cloudbuilder/common/minimal-post-check.sh 2>&1 | tee -a build.log
 
       # 成品改名：短名 <固件>-wr30u-<布局>-<日期>-sysupgrade.bin / -initramfs-*，manifest 同前缀
       # （原名 mediatek-filogic-xiaomi_mi-router-... 太长且底座名开头易混淆；custom 构建带分支名）
