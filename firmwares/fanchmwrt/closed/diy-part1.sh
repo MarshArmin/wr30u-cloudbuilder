@@ -20,7 +20,65 @@ set -euo pipefail
 
 . "$(dirname "$0")/../../../common/lib.sh"
 
-bash "$(dirname "$0")/../../../common/closed-transplant.sh" fwx
+# feature 关（最小版）不放回 fwx 内核 hook 补丁 950/952：fwx 包
+# 不编入时 hook 只剩内核改动面，nf_conn/shortcut-fe 结构体钩子
+# 与闭源 HNAT 拼接无收益（2027-01-02 最小版 v1 审计）。
+if is_on "$WITH_FEATURE"; then
+  bash "$(dirname "$0")/../../../common/closed-transplant.sh" fwx
+else
+  bash "$(dirname "$0")/../../../common/closed-transplant.sh" none
+  for p in 950-fwx-nf-conn-struct-user-hook.patch \
+           952-net-netfilter-shortcut-fe-hook.patch; do
+    [ ! -e "target/linux/generic/hack-6.12/$p" ] || \
+      { echo "ERROR: feature off 但 fwx hook 补丁仍在: $p" >&2; exit 1; }
+  done
+  echo "feature off: fwx hook 补丁 950/952 已确认不放回"
+  # 清 fwx 文本残留：上游 rc.local 调 /usr/bin/fwx_app_init，
+  # fwx 包不装时该文件不存在、每次开机报错。
+  if [ -f package/base-files/files/etc/rc.local ]; then
+    sed -i '/fwx_app_init/d' package/base-files/files/etc/rc.local
+    grep -q 'fwx' package/base-files/files/etc/rc.local && \
+      { echo "ERROR: rc.local 仍有 fwx 残留" >&2; exit 1; }
+    echo "feature off: rc.local fwx_app_init 残留已清"
+  fi
+fi
+
+# root 初始密码清空（与 B 基线及根 README 口径一致）：Fanch 上游
+# base-files shadow 预置 root 密码哈希，最小版 v1 实测非空。
+SHADOW=package/base-files/files/etc/shadow
+[ -f "$SHADOW" ] || { echo "ERROR: 缺 $SHADOW" >&2; exit 1; }
+sed -i 's|^root:[^:]*:[^:]*:|root::0:|' "$SHADOW"
+grep -q '^root::0:' "$SHADOW" || \
+  { echo "ERROR: root 密码未清空: $(grep '^root:' "$SHADOW")" >&2; exit 1; }
+echo "root 初始密码已清空"
+
+# uhttpd 参数回 B 基线（ImmortalWrt 25.12 closed 实测值）：
+# Fanch 默认 max_requests=100/max_connections=300/超时 300s 在
+# 256MB 下过高，且默认开 HTTPS 监听；B 为 3/100/60s/30s 且
+# HTTPS 注释关闭。证书参数同步回 B（bits 256/ec P-256）。
+UHTTPD_CFG=""
+for f in package/network/services/uhttpd/files/uhttpd.config \
+         feeds/packages/net/uhttpd/files/uhttpd.config; do
+  [ -f "$f" ] && UHTTPD_CFG="$f" && break
+done
+[ -n "$UHTTPD_CFG" ] || { echo "ERROR: 未找到 uhttpd.config" >&2; exit 1; }
+sed -i \
+  -e 's|^\([[:space:]]*\)list listen_https|\1# list listen_https|' \
+  -e 's|option max_requests 100|option max_requests 3|' \
+  -e 's|option max_connections 300|option max_connections 100|' \
+  -e 's|option script_timeout[[:space:]]*300|option script_timeout\t60|' \
+  -e 's|option network_timeout[[:space:]]*300|option network_timeout\t30|' \
+  -e 's|option bits[[:space:]]*2048|option bits\t\t256|' \
+  -e 's|option ec_curve[[:space:]]*P-384|option ec_curve\t\tP-256|' \
+  "$UHTTPD_CFG"
+for kv in 'option max_requests 3' 'option max_connections 100' \
+          'option script_timeout' 'option network_timeout'; do
+  grep -q "$kv" "$UHTTPD_CFG" || \
+    { echo "ERROR: uhttpd 参数未回 B: 缺 $kv ($UHTTPD_CFG)" >&2; exit 1; }
+done
+grep -qE '^[[:space:]]*list listen_https' "$UHTTPD_CFG" && \
+  { echo "ERROR: uhttpd HTTPS 监听未注释关闭" >&2; exit 1; }
+echo "uhttpd 参数已回 B 基线: $UHTTPD_CFG"
 
 # --- Nikki（代理，单一实现）---
 fetch_nikki

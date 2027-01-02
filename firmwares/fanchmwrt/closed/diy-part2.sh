@@ -28,6 +28,33 @@ if ! is_on "$WITH_ACCEL"; then
   chmod +x files/usr/sbin/wr30u-diag
   echo "最小闭源：已注入诊断脚本 wr30u-diag"
 fi
+if ! is_on "$WITH_FEATURE"; then
+  # feature 关：defconfig 会把 diy-part1 写 =n 的 fwx/shortcut-fe
+  # 回选为 =m（最小版 v1 build.config 实测全 =m，只查 =y 放行）。
+  # defconfig 后符号已可见，此时逐个改回 =n 并重跑 defconfig，
+  # 最多三轮；仍有 =[ym] 直接失败，不带 fwx 进编译。
+  for round in 1 2 3; do
+    LEFT=$(grep -oE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config | cut -d= -f1 || true)
+    [ -n "$LEFT" ] || break
+    echo "feature off 第 $round 轮清理 fwx/shortcut-fe 回选: $(echo "$LEFT" | tr '\n' ' ')"
+    for s in $LEFT; do
+      set_sym "$s" n
+      set_sym "CONFIG_DEFAULT_${s#CONFIG_PACKAGE_}" n
+    done
+    make defconfig
+  done
+  if grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config; then
+    echo "ERROR: feature off 但 fwx/shortcut-fe 仍被选中（=m 亦失败）:" >&2
+    grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config >&2
+    exit 1
+  fi
+  echo "feature off: fwx/shortcut-fe 已确认全部 =n（非 =m）"
+  for p in 950-fwx-nf-conn-struct-user-hook.patch \
+           952-net-netfilter-shortcut-fe-hook.patch; do
+    [ ! -e "target/linux/generic/hack-6.12/$p" ] || \
+      { echo "ERROR: feature off 但 fwx hook 补丁仍在: $p" >&2; exit 1; }
+  done
+fi
 bash "$(dirname "$0")/../../../common/assert.sh" \
   CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_mi-router-wr30u-stock \
   CONFIG_PACKAGE_kmod-mt_wifi CONFIG_PACKAGE_kmod-mediatek_hnat CONFIG_PACKAGE_kmod-warp CONFIG_PACKAGE_luci-app-turboacc-mtk \
@@ -50,10 +77,10 @@ fi
 # 设置；在线 APP 列表实际位于仪表板“正在访问”区，改为页内锚点定位。
 # 上游修复后此修正自动跳过；找不到仪表板文件则报错停编，不静默放行。
 if ! is_on "$WITH_FEATURE"; then
-  # R1 feature 关：fwx/shortcut-fe 任何一件 =y 都算没关掉，直接失败
-  if grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=y' .config; then
-    echo "ERROR: feature off 但 fwx/shortcut-fe 仍被选中:" >&2
-    grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=y' .config >&2
+  # R1 feature 关：fwx/shortcut-fe 任何一件 =[ym] 都算没关掉，直接失败
+  if grep -qE '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config; then
+    echo "ERROR: feature off 但 fwx/shortcut-fe 仍被选中（=m 亦失败）:" >&2
+    grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_-]*(fwx|shortcut-fe)[A-Za-z0-9_-]*=[ym]' .config >&2
     exit 1
   fi
   echo "feature off: fwx/shortcut-fe 已确认未选中，跳过仪表板修正"
@@ -86,6 +113,25 @@ if uci -q get firewall.@defaults[0] >/dev/null; then
   uci -q set firewall.@defaults[0].flow_offloading_hw='0'
   uci -q commit firewall
 fi
+# HNAT 运行时关闭：/etc/config/mtkhqos 默认 hnat=1，S19 mtkhqos
+# 服务据此写 hook_toggle=1；最小版无 turboacc 负责关它，必须
+# 在此写 hnat=0（uci-defaults 在 boot 阶段先于 S19 执行，首启
+# 即生效）。mtkhqos 服务本身不能 disable——关服务等于没人写
+# hook_toggle=0，内核默认 hook 保持开启。匿名段与命名段都写，
+# 防 config_get 按命名段 global 读取时落空。
+uci -q set mtkhqos.@global[0].hnat='0'
+uci -q set mtkhqos.@global[0].hqos='0'
+uci -q get mtkhqos.global >/dev/null || uci -q set mtkhqos.global='global'
+uci -q set mtkhqos.global.hnat='0'
+uci -q set mtkhqos.global.hqos='0'
+uci -q commit mtkhqos
+[ -w /sys/kernel/debug/hnat/hook_toggle ] && echo 0 > /sys/kernel/debug/hnat/hook_toggle
+[ -w /sys/kernel/debug/hnat/qos_toggle ] && echo 0 > /sys/kernel/debug/hnat/qos_toggle
+# packet_steering 显式关闭：未设置时 S25 packet_steering 按默认
+# 模式做 RPS 分流，与 HNAT 关闭的最小版口径不一致且不可查。
+uci -q get network.@globals[0] >/dev/null || uci -q add network globals >/dev/null
+uci -q set network.@globals[0].packet_steering='0'
+uci -q commit network
 for s in turboacc natflow; do [ -x "/etc/init.d/$s" ] && "/etc/init.d/$s" disable 2>/dev/null; done
 exit 0
 EOF2

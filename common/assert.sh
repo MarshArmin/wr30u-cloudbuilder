@@ -6,6 +6,9 @@ set -euo pipefail
 fail=0
 check_y()   { grep -q "^$1=y" .config || { echo "ERROR: $1 不是 =y" >&2; fail=1; }; }
 check_off() { grep -q "^$1=y" .config && { echo "ERROR: $1 不该被选中" >&2; fail=1; }; true; }
+# fwx 专用：=m 也算没关掉（最小版 v1 build.config 里 fwx 全 =m，
+# 只查 =y 放行了整套 fwx/shortcut-fe 编译与内核 hook 补丁）。
+check_off_m() { grep -qE "^$1=[ym]" .config && { echo "ERROR: $1 不该被选中（=m 亦失败）: $(grep -E "^$1=" .config)" >&2; fail=1; }; true; }
 check_feature() { # <WITH_值> <symbol...>
   local v="$1"; shift
   local s; for s in "$@"; do
@@ -21,7 +24,7 @@ check_symbol() {
     CONFIG_PACKAGE_kmod-mediatek_hnat|CONFIG_PACKAGE_kmod-warp|CONFIG_PACKAGE_luci-app-turboacc-mtk|CONFIG_PACKAGE_kmod-natflow|CONFIG_PACKAGE_luci-app-natflow|CONFIG_PACKAGE_luci-app-natflow-users|CONFIG_PACKAGE_kmod-nft-offload)
       is_on "$WITH_ACCEL" && check_y "$1" || true ;;
     CONFIG_PACKAGE_fwxd|CONFIG_PACKAGE_kmod-fwx|CONFIG_PACKAGE_kmod-shortcut-fe|CONFIG_PACKAGE_luci-theme-fanchmwrt|CONFIG_PACKAGE_luci-app-fwx-*)
-      check_feature "$WITH_FEATURE" "$1" ;;
+      if is_on "$WITH_FEATURE"; then check_y "$1"; else check_off_m "$1"; fi ;;
     *) check_y "$1" ;;
   esac
 }

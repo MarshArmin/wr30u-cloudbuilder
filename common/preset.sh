@@ -84,7 +84,10 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/98-wr30u-runtime
 if [ "$THEME_NAME" = "fanchmwrt" ]; then
-  sed -i '/^exit 0$/i uci -q delete firewall.@defaults[0].flow_offloading\nuci -q delete firewall.@defaults[0].flow_offloading_hw\nuci commit firewall 2>/dev/null' files/etc/uci-defaults/98-wr30u-runtime
+  # flow_offloading 显式写 0，不用 delete：删选项只是回到 fw4 默认，
+  # 与 96 号最小版脚本的显式 0 互相抵消、状态不可查（2027-01-02
+  # 最小版 v1 审计）；显式 0 与 HNAT 闭源加速口径一致且可断言。
+  sed -i "/^exit 0\$/i uci -q set firewall.@defaults[0].flow_offloading='0'\nuci -q set firewall.@defaults[0].flow_offloading_hw='0'\nuci commit firewall 2>/dev/null" files/etc/uci-defaults/98-wr30u-runtime
 fi
 # Nikki 版本查询缓存：LuCI Nikki 页每次打开都调
 # luci.nikki version()，原实现 exec `mihomo -v`（UPX 核心解压约占 41MB）
