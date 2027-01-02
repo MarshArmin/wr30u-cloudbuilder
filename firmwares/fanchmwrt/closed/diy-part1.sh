@@ -53,7 +53,14 @@ if [ -f "$USTREAM_MK" ]; then
   sed -i 's/^\([[:space:]]*VARIANT:=openssl\)$/\1\n  DEFAULT_VARIANT:=1/' "$USTREAM_MK"
   grep -A5 '^define Package/libustream-openssl' "$USTREAM_MK" | grep -q 'DEFAULT_VARIANT:=1' || \
     { echo "ERROR: ustream-ssl 默认变体未切到 openssl" >&2; exit 1; }
-  echo "ustream-ssl 默认变体已切 openssl"
+  # 默认变体切换仍压不住 libustream-mbedtls 被选上（run #122
+  # 实测），直接删 mbedtls 变体包定义：符号不存在，defconfig
+  # 无从选入，openssl 为唯一 ustream 后端（与 B 基线一致）。
+  sed -i '/^define Package\/libustream-mbedtls$/,/^endef$/d' "$USTREAM_MK"
+  sed -i '/BuildPackage,libustream-mbedtls/d' "$USTREAM_MK"
+  grep -q 'Package/libustream-mbedtls' "$USTREAM_MK" && \
+    { echo "ERROR: libustream-mbedtls 包定义未删净" >&2; exit 1; }
+  echo "ustream-ssl 默认变体已切 openssl，mbedtls 变体定义已删"
 fi
 
 # root 初始密码清空（与 B 基线及根 README 口径一致）：Fanch 上游

@@ -62,8 +62,7 @@ fi
 # 写成 libustream-mbedtls20201210 会被 defconfig 静默丢弃、
 # uclient-fetch 仍拉 mbedtls 版（最小版 v2 首轮实测）。
 if grep -qE '^CONFIG_PACKAGE_(libustream-mbedtls|apk-mbedtls)=[ym]' .config; then
-  echo "ERROR: TLS 后端仍是 mbedtls:" >&2
-  grep -E '^CONFIG_PACKAGE_(libustream-mbedtls|apk-mbedtls)=' .config >&2
+  echo "ERROR: TLS 后端仍是 mbedtls: $(grep -E '^CONFIG_PACKAGE_(libustream-mbedtls|apk-mbedtls)=' .config | tr '\n' ' ')" >&2
   exit 1
 fi
 grep -q '^CONFIG_PACKAGE_libustream-openssl=y' .config || \
