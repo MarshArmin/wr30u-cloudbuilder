@@ -160,6 +160,26 @@ else
       echo "已从 $f 的 DEFAULT_PACKAGES 剥 fwx token"
     fi
   done
+  # Fanch 上游把整套 fwx 写进 include/target.mk 的
+  # DEFAULT_PACKAGES.router（一行一包）：不剥这里，CONFIG_DEFAULT_*
+  # 恒为 y，fwx app 因依赖 fwxd=n 符号不可见、defconfig 按默认
+  # 写回 =m，.config 里写多少遍 =n 都压不住（run 53292224908、
+  # 53292977283 两轮实测）。整行删除 token 并断言无残留。
+  if [ -f include/target.mk ]; then
+    sed -i -E '/^[[:space:]]*(luci-app-fwx-[A-Za-z0-9_-]+|luci-i18n-fwx-[A-Za-z0-9_-]+|fwxd|kmod-fwx|kmod-shortcut-fe|libfwx_common)[[:space:]]*\\?$/d' \
+      include/target.mk
+    if grep -qE 'fwx|shortcut-fe' include/target.mk; then
+      echo "ERROR: include/target.mk 仍有 fwx token:" >&2
+      grep -nE 'fwx|shortcut-fe' include/target.mk >&2
+      exit 1
+    fi
+    echo "已从 include/target.mk DEFAULT_PACKAGES.router 剥 fwx token"
+  fi
+  # sysupgrade 保留清单里的 /etc/fwxd/ 同为 fwx 文本残留，一并清。
+  if [ -f package/base-files/files/etc/sysupgrade.conf ]; then
+    sed -i '/fwx/d' package/base-files/files/etc/sysupgrade.conf
+    echo "feature off: sysupgrade.conf fwx 残留已清"
+  fi
   for mk in package/fcm/fwx/Makefile package/fcm/fwxd/Makefile \
             package/fcm/libfwx_common/Makefile package/fcm/shortcut-fe/Makefile; do
     [ -f "$mk" ] && sed -i '/^[[:space:]]*DEFAULT[[:space:]]*:=/d' "$mk"
