@@ -9,7 +9,7 @@
 - 未测试闭源固件三套：`fanchmwrt-closed`、`x-wrt-closed`、`openwrt-closed`（真机测试无法启动或未测完），另含 `immortalwrt-24.10-closed`。目录在 `firmwares/<固件>/closed/`，workflow 下拉可选，`all` 为八套。
 - `fanchmwrt-open` 当前真机状态复现：界面与统计 overlay（`firmwares/fanchmwrt/open/overlay/`，含仪表板锚点与列表、nlbwmon 统计控制器、终端排序、概览锚定与 DHCP 区块顺序、主机名联动、Nikki 规则脚本、软件源混源与保留清单）、nlbwmon 默认开、iperf3 与 softflowd、闲置包精简、禁用启动项、硬件加速关闭（PPE/WED 计数异常，统计准确与内存余量优先）。个人配置（账号、密码、订阅、设备 MAC）不入仓库，刷机后以配置备份恢复。
 - U-Boot 直刷修复：产物校验增加 sysupgrade tar 结构与分区容量断言；stock 布局刷机顺序为先 `initramfs-factory.ubi` 进入系统、再刷 `sysupgrade.bin`（旧 U-Boot 救援页直刷 sysupgrade 写入不可靠）；`initramfs-kernel.bin` 经 sysupgrade 加载同样写入闪存，不是临时启动。
-- 测试编译触发：改动 `.github/testing-build/fanchmwrt-open` 触发单套固件测试编译，改动 `.github/testing-build/uboot` 触发两套 U-Boot 测试编译，均为 prerelease。
+- 测试编译触发：改动 `.github/testing-build/fanchmwrt-open` 触发单套固件测试编译，改动 `.github/testing-build/fanchmwrt-closed-minimal` 触发闭源最小版测试编译（硬件加速、fwx、Nikki、去广告、流量统计全关），改动 `.github/testing-build/uboot` 触发两套 U-Boot 测试编译，均为 prerelease。
 
 ## 状态
 

@@ -34,6 +34,8 @@ else
   git -C "$TMP/closed" sparse-checkout set \
     target/linux/mediatek package/mtk \
     package/network/utils/iwinfo package/network/utils/iwinfo-ucode \
+    package/network/config/netifd package/network/config/wifi-scripts \
+    package/network/services/dnsmasq package/kernel/linux/files \
     target/linux/generic \
     package/kernel/linux/modules
   # mediatek target 整体替换：闭源驱动的 DTS/分区/内核补丁/默认包都在里面
@@ -107,6 +109,30 @@ else
   else
     echo "移植差异审计：无 KernelPackage 定义丢失"
   fi
+
+  # 用户态补齐（2027-01-02 审计）：此前只搬内核侧，netifd/wifi-scripts/
+  # dnsmasq 留目标树版本与 chasey 内核/mediatek 层拼接。逐文件 diff
+  # chasey 与 fanch/openwrt 两树后确认差异虽小但真实存在（netifd
+  # utils.uc 的 dump 解析、wifi-scripts vendor_vht、dnsmasq resolv
+  # 迁移、conntrack sysctl），整目录/整文件同步闭源底座消除拼接面；
+  # base-files/firewall4 含目标树自有功能（fwx product_feature、
+  # fullcone 补丁）不整目录换，只补 boot 的 resolv.conf.auto 链接。
+  cp "$TMP/closed/package/network/config/netifd/files/lib/netifd/utils.uc" \
+     package/network/config/netifd/files/lib/netifd/utils.uc
+  rm -rf package/network/config/wifi-scripts
+  cp -r "$TMP/closed/package/network/config/wifi-scripts" \
+        package/network/config/wifi-scripts
+  for f in 50-dnsmasq-migrate-resolv-conf-auto.sh dhcp.conf dnsmasq.init; do
+    cp "$TMP/closed/package/network/services/dnsmasq/files/$f" \
+       "package/network/services/dnsmasq/files/$f"
+  done
+  cp "$TMP/closed/package/kernel/linux/files/sysctl-nf-conntrack.conf" \
+     package/kernel/linux/files/sysctl-nf-conntrack.conf
+  grep -q 'ln -sf /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf.auto' \
+      package/base-files/files/etc/init.d/boot || \
+    sed -i 's|ln -sf /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf|ln -sf /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf.auto\n\tln -sf /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf|' \
+      package/base-files/files/etc/init.d/boot
+  echo "用户态已补齐闭源底座（netifd/wifi-scripts/dnsmasq/conntrack/boot）"
 
   trap - EXIT; rm -rf "$TMP"
 fi
@@ -195,6 +221,14 @@ for pkg in mediatek_hnat phy-airoha-an8801sb phy-air_an8811hb dwmac-motorcomm; d
 done
 grep -q '+libl1parser' package/network/utils/iwinfo/Makefile || \
   { echo "ERROR: iwinfo Makefile 缺 +libl1parser 依赖（run #31）" >&2; exit 1; }
+# 用户态补齐断言：同步标记缺一即移植面又漏了
+grep -q 'vendor_vht' package/network/config/wifi-scripts/files/lib/netifd/hostapd.sh || \
+  { echo "ERROR: wifi-scripts 未同步闭源底座（缺 vendor_vht）" >&2; exit 1; }
+grep -q 'nf_conntrack_max=65536' package/kernel/linux/files/sysctl-nf-conntrack.conf || \
+  { echo "ERROR: conntrack sysctl 未同步闭源底座" >&2; exit 1; }
+grep -q 'ln -sf /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf.auto' \
+    package/base-files/files/etc/init.d/boot || \
+  { echo "ERROR: boot 未补 resolv.conf.auto 链接" >&2; exit 1; }
 echo "闭源栈移植断言通过"
 
 # HNAT VLAN+MAC 断流防护（本地补丁，见 common/patches/）

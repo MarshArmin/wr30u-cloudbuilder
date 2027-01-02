@@ -4,10 +4,11 @@ name: build wr30u cloudbuilder
 # 各固件保留自有风格、精简、功能不重复（见根 README）
 
 on:
-  # testing 分支：改动 .github/testing-build/fanchmwrt-open 触发单套测试编译（prerelease）
+  # testing 分支：改动 .github/testing-build/fanchmwrt-open 触发单套测试编译（prerelease）；
+  # 改动 fanchmwrt-closed-minimal 触发闭源最小版（accel/feature/nikki/adblock/nlbwmon 全关）
   push:
     branches: [testing]
-    paths: ['.github/testing-build/fanchmwrt-open']
+    paths: ['.github/testing-build/fanchmwrt-open', '.github/testing-build/fanchmwrt-closed-minimal']
   # 每月 1 日 00:00（北京时间）自动全编四套（immortalwrt 闭源两版+fanchmwrt 两版+x-wrt 两版+openwrt 两版）（UTC 月末 16:00 = 北京时间次月 1 日 00:00，守卫步过滤非月末日；各套默认分支+默认开关）
   schedule:
     - cron: "0 16 28-31 * *"
@@ -115,7 +116,13 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       run: ${{ steps.check.outputs.run }}
+      push_matrix: ${{ steps.check.outputs.push_matrix }}
+      push_minimal: ${{ steps.check.outputs.push_minimal }}
     steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 2
       - id: check
         run: |
           # 定时 cron 为 UTC 月末 16:00（=北京时间次月1日00:00），28-31 日触发；
@@ -124,6 +131,18 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "非北京时间每月1日，跳过"
+          fi
+          # push 触发按本次提交改动的标记文件选套：closed-minimal 优先
+          echo 'push_matrix=[{"target":"fanchmwrt-open"}]' >> "$GITHUB_OUTPUT"
+          echo "push_minimal=false" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            CHANGED=$(git diff --name-only HEAD^ HEAD 2>/dev/null || true)
+            echo "push 改动文件: $CHANGED"
+            if echo "$CHANGED" | grep -qx '.github/testing-build/fanchmwrt-closed-minimal'; then
+              echo 'push_matrix=[{"target":"fanchmwrt-closed"}]' >> "$GITHUB_OUTPUT"
+              echo "push_minimal=true" >> "$GITHUB_OUTPUT"
+              echo "push 触发：fanchmwrt-closed 最小版"
+            fi
           fi
   audit:
     name: static audit
@@ -148,9 +167,15 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        include: ${{ fromJSON(github.event_name == 'push' && '[{"target":"fanchmwrt-open"}]' || (github.event_name == 'schedule' || inputs.target == 'all') && '[{"target":"immortalwrt-25.12-closed"},{"target":"immortalwrt-24.10-closed"},{"target":"fanchmwrt-closed"},{"target":"fanchmwrt-open"},{"target":"x-wrt-open"},{"target":"x-wrt-closed"},{"target":"openwrt-open"},{"target":"openwrt-closed"}]' || format('[{{"target":"{0}"}}]', inputs.target)) }}
+        include: ${{ fromJSON(github.event_name == 'push' && needs.guard.outputs.push_matrix || (github.event_name == 'schedule' || inputs.target == 'all') && '[{"target":"immortalwrt-25.12-closed"},{"target":"immortalwrt-24.10-closed"},{"target":"fanchmwrt-closed"},{"target":"fanchmwrt-open"},{"target":"x-wrt-open"},{"target":"x-wrt-closed"},{"target":"openwrt-open"},{"target":"openwrt-closed"}]' || format('[{{"target":"{0}"}}]', inputs.target)) }}
     timeout-minutes: 180
     env:
+      # push 闭源最小版：accel/feature/nikki/adblock/nlbwmon 全关（其余同默认）
+      WITH_ACCEL: ${{ !(github.event_name == 'push' && needs.guard.outputs.push_minimal == 'true') && (github.event_name != 'workflow_dispatch' || inputs.with_accel != false) }}
+      WITH_FEATURE: ${{ !(github.event_name == 'push' && needs.guard.outputs.push_minimal == 'true') && (github.event_name != 'workflow_dispatch' || inputs.with_feature != false) }}
+      WITH_NIKKI: ${{ !(github.event_name == 'push' && needs.guard.outputs.push_minimal == 'true') && (github.event_name != 'workflow_dispatch' || inputs.with_nikki != false) }}
+      WITH_ADBLOCK: ${{ !(github.event_name == 'push' && needs.guard.outputs.push_minimal == 'true') && (github.event_name != 'workflow_dispatch' || inputs.with_adblock != false) }}
+      WITH_NLBWMON: ${{ !(github.event_name == 'push' && needs.guard.outputs.push_minimal == 'true') && (github.event_name != 'workflow_dispatch' || inputs.with_nlbwmon != false) }}
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "true"
       CCACHE_NOHASHDIR: "true"
@@ -615,7 +640,7 @@ jobs:
     concurrency:
       group: publish-${{ inputs.release_tag || inputs.new_release_tag || github.run_id }}
       cancel-in-progress: false
-    needs: build
+    needs: [build, guard]
     if: always() && !cancelled() && needs.build.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -634,7 +659,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-          NEW_RELEASE_TAG: ${{ inputs.new_release_tag || (github.event_name == 'push' && format('testing-fanchmwrt-open-{0}', github.run_id) || '') }}
+          NEW_RELEASE_TAG: ${{ inputs.new_release_tag || (github.event_name == 'push' && needs.guard.outputs.push_minimal == 'true' && format('testing-fanchmwrt-closed-minimal-{0}', github.run_id)) || (github.event_name == 'push' && format('testing-fanchmwrt-open-{0}', github.run_id) || '') }}
           EXPECTED_COUNT: ${{ (github.event_name == 'schedule' || inputs.target == 'all') && 8 || 1 }}
           REPLACE_EXISTING: ${{ inputs.replace_existing }}
         run: |

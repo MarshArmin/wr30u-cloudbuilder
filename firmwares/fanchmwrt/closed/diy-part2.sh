@@ -1,7 +1,33 @@
 #!/usr/bin/env bash
 # FanchmWrt：官方源码 + 闭源移植 stock 布局 + fwx 原生；共用预置/断言 + fwx 专项断言
 set -euo pipefail
-bash "$(dirname "$0")/../../../common/preset.sh" 192.168.30.1 native fanchmwrt
+COMMON="$(dirname "$0")/../../../common"
+. "$COMMON/lib.sh"
+bash "$COMMON/preset.sh" 192.168.30.1 native fanchmwrt
+if ! is_on "$WITH_ACCEL"; then
+  # 最小闭源（同 B 阶段）：apply-options 把 HNAT/WARP 写 =n 后，
+  # mt_wifi 对二者是包级硬依赖，defconfig 会把 mt_wifi/conninfra
+  # 及用户态件整体降为 =m（不进 rootfs）。要的是驱动在 rootfs 内、
+  # 加速运行时禁用，故回选依赖与必需件 =y 后重跑 defconfig；
+  # TurboACC/natflow 保持关闭，flow_offload 由下方 uci-defaults 关死。
+  echo "最小闭源：回选闭源必需件为 =y 后重跑 defconfig"
+  for s in CONFIG_PACKAGE_kmod-mediatek_hnat CONFIG_PACKAGE_kmod-warp \
+           CONFIG_PACKAGE_kmod-mt_wifi CONFIG_PACKAGE_kmod-conninfra \
+           CONFIG_PACKAGE_switch CONFIG_PACKAGE_mii_mgr CONFIG_PACKAGE_regs \
+           CONFIG_PACKAGE_datconf CONFIG_PACKAGE_wifi-dats \
+           CONFIG_PACKAGE_mtwifi-cfg-ucode CONFIG_PACKAGE_ucode-mod-datconf \
+           CONFIG_PACKAGE_ucode-mod-l1parser CONFIG_PACKAGE_iwinfo-ucode; do
+    set_sym "$s" y
+  done
+  for s in CONFIG_PACKAGE_luci-app-turboacc-mtk CONFIG_PACKAGE_kmod-natflow; do
+    set_sym "$s" n
+  done
+  make defconfig
+  mkdir -p files/usr/sbin
+  cp "$COMMON/b-stage-diag.sh" files/usr/sbin/wr30u-diag
+  chmod +x files/usr/sbin/wr30u-diag
+  echo "最小闭源：已注入诊断脚本 wr30u-diag"
+fi
 bash "$(dirname "$0")/../../../common/assert.sh" \
   CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_mi-router-wr30u-stock \
   CONFIG_PACKAGE_kmod-mt_wifi CONFIG_PACKAGE_kmod-mediatek_hnat CONFIG_PACKAGE_kmod-warp CONFIG_PACKAGE_luci-app-turboacc-mtk \
